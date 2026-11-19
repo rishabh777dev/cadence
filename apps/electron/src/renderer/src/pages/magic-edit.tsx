@@ -12,13 +12,16 @@ import {
 import { Textarea } from "@renderer/components/ui/textarea";
 import {
   comboDisplayKeys,
+  formatAccelerator,
   formatAcceleratorKeys,
   keyDisplayLabel,
   useHotkeyRecorder,
 } from "@renderer/hooks/use-hotkey-recorder";
 import { apiFetch, getClient } from "@renderer/lib/api";
 import type { AvailableModel } from "@renderer/lib/models";
+import { IS_MAC } from "@renderer/lib/platform";
 import { SETTINGS_QUERY_KEY, settingsQueryOptions } from "@renderer/lib/query";
+import { cn } from "@renderer/lib/utils";
 import { getDefaultMagicEditHotkey } from "@shared/hotkey-defaults";
 import { SETTINGS_KEYS } from "@shared/settings-keys";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -147,6 +150,24 @@ export default function MagicEditPage(): React.JSX.Element {
       setCustomPrompt(s[SETTINGS_KEYS.magicEditCustomPrompt]);
   }, [settingsQuery.data]);
 
+  const MAGIC_EDIT_PRESETS: string[] = IS_MAC
+    ? [
+        "Alt+Space",
+        "Control+Shift+E",
+        "Command+Shift+E",
+        "Control+M",
+        "F10",
+        "RightAlt",
+      ]
+    : [
+        "Control+Shift+E",
+        "Control+Alt+M",
+        "Alt+Space",
+        "RightAlt",
+        "F10",
+        "Control+Shift+Space",
+      ];
+
   const handleHotkeyRecorded = useCallback(
     (accelerator: string) => {
       setHotkey(accelerator);
@@ -183,10 +204,10 @@ export default function MagicEditPage(): React.JSX.Element {
   const draftKeys = capturedCombo ? comboDisplayKeys(capturedCombo) : liveKeys;
 
   const captureHint = needsModifierOrMouseButton
-    ? "Add a modifier or side mouse button · Esc to cancel"
+    ? "Add another key or modifier · Esc to cancel"
     : canSaveRecording
-      ? "Release to save · Esc to cancel"
-      : "Press a modifier or side mouse button... · Esc to cancel";
+      ? "Release keys to save · Esc to cancel"
+      : "Press any key combo or solo key (e.g. Right Alt, F10, Ctrl+Shift+E) · Esc to cancel";
 
   const handleProviderChange = useCallback(
     (newProvider: string) => {
@@ -352,21 +373,47 @@ export default function MagicEditPage(): React.JSX.Element {
               </p>
             </div>
 
-            <div className="shrink-0">
+            <div className="shrink-0 flex flex-col items-end gap-2.5">
               {recorderState === "idle" ? (
-                <div className="relative inline-flex">
-                  <Button
-                    variant="outline"
-                    onClick={startRecording}
-                    className="h-auto max-w-full flex-wrap gap-3 px-4 py-2.5 cursor-pointer bg-background/80 hover:bg-secondary/60 rounded-xl"
-                  >
-                    <Sparkles className="text-primary size-4 shrink-0" />
-                    <KeyComboDisplay keys={formatAcceleratorKeys(hotkey)} />
-                    <span className="text-muted-foreground ml-1 text-xs font-semibold">
-                      Change
+                <>
+                  <div className="relative inline-flex">
+                    <Button
+                      variant="outline"
+                      onClick={startRecording}
+                      className="h-auto max-w-full flex-wrap gap-3 px-4 py-2.5 cursor-pointer bg-background/80 hover:bg-secondary/60 rounded-xl"
+                    >
+                      <Sparkles className="text-primary size-4 shrink-0" />
+                      <KeyComboDisplay keys={formatAcceleratorKeys(hotkey)} />
+                      <span className="text-muted-foreground ml-1 text-xs font-semibold">
+                        Change
+                      </span>
+                    </Button>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 max-w-sm">
+                    <span className="text-muted-foreground text-[11px] mr-0.5">
+                      Presets:
                     </span>
-                  </Button>
-                </div>
+                    {MAGIC_EDIT_PRESETS.map((preset) => {
+                      const isSelected =
+                        hotkey.toLowerCase() === preset.toLowerCase();
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => handleHotkeyRecorded(preset)}
+                          className={cn(
+                            "text-xs px-2 py-1 rounded-md border transition-colors cursor-pointer",
+                            isSelected
+                              ? "border-primary bg-primary/10 text-primary font-medium"
+                              : "border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground",
+                          )}
+                        >
+                          {formatAccelerator(preset)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
               ) : (
                 <div className="border-primary/60 bg-primary/5 relative inline-flex max-w-full flex-wrap items-center gap-3 rounded-xl border px-4 py-2.5">
                   <Sparkles className="text-primary h-4 w-4 shrink-0" />

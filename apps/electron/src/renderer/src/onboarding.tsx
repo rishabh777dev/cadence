@@ -181,10 +181,10 @@ export default function OnboardingPage(): React.JSX.Element {
   const liveKeys = liveModifiers.map(keyDisplayLabel);
   const draftKeys = capturedCombo ? comboDisplayKeys(capturedCombo) : liveKeys;
   const captureHint = needsModifierOrMouseButton
-    ? "Add a modifier or side mouse button · Esc to cancel"
+    ? "Add another key or modifier · Esc to cancel"
     : canSaveRecording
-      ? "Release to save · Esc to cancel"
-      : "Press a modifier or side mouse button… · Esc to cancel";
+      ? "Release keys to save · Esc to cancel"
+      : "Press any key combo or solo key (e.g. Right Alt, F9, Ctrl+Space) · Esc to cancel";
 
   // Load permissions
   useEffect(() => {

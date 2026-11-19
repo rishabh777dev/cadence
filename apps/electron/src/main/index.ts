@@ -2716,7 +2716,8 @@ if (!gotTheLock) {
 
 const DEFAULT_HOTKEY = getDefaultHotkey();
 const DEFAULT_MAGIC_EDIT_HOTKEY = getDefaultMagicEditHotkey();
-const HOTKEY_MODIFIER_PARTS = new Set([
+
+const HOTKEY_GENERIC_MODIFIER_PARTS = new Set([
   "alt",
   "option",
   "control",
@@ -2729,6 +2730,9 @@ const HOTKEY_MODIFIER_PARTS = new Set([
   "super",
   "meta",
   "win",
+]);
+
+const HOTKEY_SOLO_KEYS = new Set([
   "fn",
   "globe",
   "rightalt",
@@ -2741,8 +2745,42 @@ const HOTKEY_MODIFIER_PARTS = new Set([
   "rightsuper",
   "rightwin",
   "rightmeta",
+  "capslock",
+  "numlock",
+  "scrolllock",
+  "printscreen",
+  "pause",
+  "insert",
+  "home",
+  "end",
+  "pageup",
+  "pagedown",
+  "tab",
+  "space",
+  "escape",
+  "`",
+  "backquote",
+  "mousebutton4",
+  "mousebutton5",
 ]);
-const HOTKEY_MACRO_MOUSE_PARTS = new Set(["mousebutton4", "mousebutton5"]);
+
+const BLOCKED_ACCELERATORS = new Set([
+  "control+c",
+  "command+c",
+  "ctrl+c",
+  "control+v",
+  "command+v",
+  "ctrl+v",
+  "control+x",
+  "command+x",
+  "ctrl+x",
+  "control+z",
+  "command+z",
+  "ctrl+z",
+  "control+a",
+  "command+a",
+  "ctrl+a",
+]);
 
 function isValidAccelerator(accel: string): boolean {
   if (!accel || typeof accel !== "string") return false;
@@ -2751,6 +2789,11 @@ function isValidAccelerator(accel: string): boolean {
   const parts = accel.split("+");
   if (parts.some((p) => !p.trim())) return false;
   const lowered = parts.map((p) => p.trim().toLowerCase());
+
+  // Prevent single-modifier clipboard collision
+  const joinedLower = lowered.join("+");
+  if (BLOCKED_ACCELERATORS.has(joinedLower)) return false;
+
   // Fn/Globe is only observable by the macOS native listener; on other
   // platforms a hotkey containing it would silently never fire.
   if (
@@ -2760,30 +2803,31 @@ function isValidAccelerator(accel: string): boolean {
     return false;
   }
 
-  const modifiers = lowered.filter((p) => HOTKEY_MODIFIER_PARTS.has(p));
-  const mouseButtons = lowered.filter((p) => HOTKEY_MACRO_MOUSE_PARTS.has(p));
-  const regularKeys = lowered.filter(
-    (p) => !HOTKEY_MODIFIER_PARTS.has(p) && !HOTKEY_MACRO_MOUSE_PARTS.has(p),
+  // Single key hotkey
+  if (lowered.length === 1) {
+    const single = lowered[0];
+    if (HOTKEY_SOLO_KEYS.has(single)) return true;
+    if (/^f\d+$/i.test(single)) return true;
+    // A single bare generic modifier (e.g. "Control", "Alt", "Shift", "Super") is NOT valid alone.
+    if (HOTKEY_GENERIC_MODIFIER_PARTS.has(single)) return false;
+  }
+
+  const modifiers = lowered.filter((p) => HOTKEY_GENERIC_MODIFIER_PARTS.has(p));
+  const otherKeys = lowered.filter(
+    (p) => !HOTKEY_GENERIC_MODIFIER_PARTS.has(p),
   );
 
-  // Dedicated mouse buttons are valid on their own
-  if (mouseButtons.length > 0) return true;
-  // Dedicated function keys (F1-F24) or dedicated navigation/system keys (Insert, Pause, ScrollLock) are valid on their own
-  if (
-    regularKeys.length === 1 &&
-    modifiers.length === 0 &&
-    (/^f\d+$/i.test(regularKeys[0]) ||
-      ["insert", "pause", "scrolllock", "printscreen"].includes(regularKeys[0]))
-  ) {
+  // Multi-modifier chords (e.g. "Control+Alt", "Control+Shift", "Control+Super")
+  if (otherKeys.length === 0 && modifiers.length >= 2) return true;
+
+  // Modifier(s) + regular key(s), right modifiers, mouse buttons, symbols
+  if (modifiers.length > 0 && otherKeys.length > 0) return true;
+
+  // Single or multiple allowed keys
+  if (otherKeys.some((p) => HOTKEY_SOLO_KEYS.has(p) || /^f\d+$/i.test(p))) {
     return true;
   }
-  // A single bare modifier (e.g. "Control", "Alt", "Shift") is NOT valid —
-  // this would fire on every ordinary keystroke and flood the app.
-  if (regularKeys.length === 0 && modifiers.length <= 1) return false;
-  // Two+ modifiers together (e.g. "Control+Alt", "Control+Shift") is valid
-  if (regularKeys.length === 0 && modifiers.length >= 2) return true;
-  // Modifier(s) + a regular key is valid
-  if (regularKeys.length > 0 && modifiers.length > 0) return true;
+
   return false;
 }
 

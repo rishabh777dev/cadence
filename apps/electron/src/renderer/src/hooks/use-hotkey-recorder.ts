@@ -19,10 +19,10 @@ const MAC_MOD_SYMBOLS: Record<string, string> = {
 
 const OTHER_MOD_LABELS: Record<string, string> = {
   Control: "Ctrl",
-  Command: "Super",
+  Command: "Win",
   Alt: "Alt",
   Shift: "Shift",
-  Super: "Super",
+  Super: "Win",
   Fn: "Fn",
 };
 
@@ -40,6 +40,20 @@ const KEY_SYMBOLS: Record<string, string> = {
   Fn: "\uD83C\uDF10",
   MouseButton4: "Mouse 4",
   MouseButton5: "Mouse 5",
+  RightAlt: "Right Alt",
+  RightOption: "Right Alt",
+  RightControl: "Right Ctrl",
+  RightShift: "Right Shift",
+  RightSuper: IS_MAC ? "Right Cmd" : "Right Win",
+  RightCommand: "Right Cmd",
+  CapsLock: "Caps Lock",
+  NumLock: "Num Lock",
+  ScrollLock: "Scroll Lock",
+  PrintScreen: "Print Screen",
+  Pause: "Pause",
+  Insert: "Insert",
+  Backquote: "`",
+  "`": "`",
 };
 
 // ---------------------------------------------------------------------------
@@ -59,17 +73,40 @@ const MODIFIER_ORDER = ["Control", "Command", "Alt", "Shift", "Super", "Fn"];
 const MODIFIER_ALIASES: Record<string, string> = {
   CommandOrControl: IS_MAC ? "Command" : "Control",
   CmdOrCtrl: IS_MAC ? "Command" : "Control",
+  Ctrl: "Control",
+  Option: "Alt",
+  Win: "Super",
+  Meta: IS_MAC ? "Command" : "Super",
+  Cmd: "Command",
 };
-const MACRO_MOUSE_BUTTONS = new Set(["MouseButton4", "MouseButton5"]);
-const CAPTURED_MODIFIER_KEYS: Record<string, string> = {
-  Fn: "Fn",
-  RightAlt: "Alt",
-  RightOption: "Alt",
-  RightControl: "Control",
-  RightShift: "Shift",
-  RightCommand: "Command",
-  RightSuper: "Super",
-};
+
+export const SOLO_ALLOWED_KEYS = new Set([
+  "Fn",
+  "RightAlt",
+  "RightOption",
+  "RightControl",
+  "RightShift",
+  "RightCommand",
+  "RightSuper",
+  "RightWin",
+  "CapsLock",
+  "NumLock",
+  "ScrollLock",
+  "Pause",
+  "PrintScreen",
+  "Insert",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+  "Tab",
+  "Space",
+  "Escape",
+  "`",
+  "Backquote",
+  "MouseButton4",
+  "MouseButton5",
+]);
 
 /** Fallback capture inside Settings when native global recording is unavailable. */
 const USE_DOM_CAPTURE = true;
@@ -83,10 +120,20 @@ const DOM_MODIFIER_KEYS = new Set([
   "Option",
 ]);
 
+function isRightModifierCode(code: string): boolean {
+  return (
+    code === "AltRight" ||
+    code === "ControlRight" ||
+    code === "ShiftRight" ||
+    code === "MetaRight" ||
+    code === "OSRight"
+  );
+}
+
 function modifiersFromEvent(e: KeyboardEvent): string[] {
   const mods: string[] = [];
   if (e.ctrlKey) mods.push("Control");
-  if (e.metaKey) mods.push(IS_MAC ? "Command" : "Control");
+  if (e.metaKey) mods.push(IS_MAC ? "Command" : "Super");
   if (e.altKey) mods.push("Alt");
   if (e.shiftKey) mods.push("Shift");
   return MODIFIER_ORDER.filter((m) => mods.includes(m));
@@ -94,6 +141,11 @@ function modifiersFromEvent(e: KeyboardEvent): string[] {
 
 function domKeyFromEvent(e: KeyboardEvent): string | null {
   const code = e.code;
+  if (code === "AltRight") return "RightAlt";
+  if (code === "ControlRight") return "RightControl";
+  if (code === "ShiftRight") return "RightShift";
+  if (code === "MetaRight" || code === "OSRight") return "RightSuper";
+
   if (code.startsWith("Key")) return code.slice(3);
   if (code.startsWith("Digit")) return code.slice(5);
   if (code === "Space") return "Space";
@@ -104,12 +156,38 @@ function domKeyFromEvent(e: KeyboardEvent): string | null {
   if (code === "Enter") return "Return";
   if (code.startsWith("Arrow")) return code.slice(5);
   if (code.startsWith("F") && /^F\d+$/.test(code)) return code;
+  if (code === "Backquote") return "`";
+  if (code === "Minus") return "-";
+  if (code === "Equal") return "=";
+  if (code === "BracketLeft") return "[";
+  if (code === "BracketRight") return "]";
+  if (code === "Backslash") return "\\";
+  if (code === "Semicolon") return ";";
+  if (code === "Quote") return "'";
+  if (code === "Comma") return ",";
+  if (code === "Period") return ".";
+  if (code === "Slash") return "/";
+  if (code === "CapsLock") return "CapsLock";
+  if (code === "NumLock") return "NumLock";
+  if (code === "ScrollLock") return "ScrollLock";
+  if (code === "Pause") return "Pause";
+  if (code === "Insert") return "Insert";
+  if (code === "Home") return "Home";
+  if (code === "End") return "End";
+  if (code === "PageUp") return "PageUp";
+  if (code === "PageDown") return "PageDown";
+  if (code === "PrintScreen") return "PrintScreen";
+  if (code.startsWith("Numpad") && code.length > 6) {
+    const num = code.slice(6);
+    if (/^\d+$/.test(num)) return num;
+  }
   if (e.key.length === 1 && e.key !== " ") return e.key.toUpperCase();
   if (e.key === " ") return "Space";
   return e.key.length === 1 ? e.key : null;
 }
 
 function isDomModifierKey(e: KeyboardEvent): boolean {
+  if (isRightModifierCode(e.code)) return false;
   return DOM_MODIFIER_KEYS.has(e.key) || e.key === "Option";
 }
 
@@ -118,26 +196,15 @@ function orderModifiers(modifiers: string[]): string[] {
   return MODIFIER_ORDER.filter((modifier) => unique.has(modifier));
 }
 
-function mergeModifiers(current: string[], incoming: string[]): string[] {
-  return orderModifiers([...current, ...incoming]);
-}
-
 function normalizeCapturedCombo(
   current: HotkeyCombo,
   captured: HotkeyCombo,
 ): HotkeyCombo {
-  const capturedModifier = captured.key
-    ? CAPTURED_MODIFIER_KEYS[captured.key]
-    : null;
-
   return {
-    modifiers: mergeModifiers(
-      current.modifiers,
-      capturedModifier
-        ? [...captured.modifiers, capturedModifier]
-        : captured.modifiers,
+    modifiers: orderModifiers(
+      captured.modifiers.length > 0 ? captured.modifiers : current.modifiers,
     ),
-    key: capturedModifier ? current.key : captured.key,
+    key: captured.key ?? current.key,
   };
 }
 
@@ -171,34 +238,47 @@ const BLOCKED_SHORTCUTS = new Set([
 export function comboToAccelerator(combo: HotkeyCombo): string | null {
   if (!isValidHotkeyCombo(combo)) return null;
   return combo.key
-    ? [...combo.modifiers, combo.key].join("+")
+    ? combo.modifiers.length > 0
+      ? [...combo.modifiers, combo.key].join("+")
+      : combo.key
     : combo.modifiers.join("+");
 }
 
 export function isValidHotkeyCombo(combo: HotkeyCombo | null): boolean {
   if (!combo) return false;
-  // Dedicated function keys (F1 - F24) are standard dedicated hotkeys
-  if (combo.key && /^F\d+$/i.test(combo.key)) return true;
-  // Dedicated special keys: Insert, Pause, ScrollLock, PrintScreen
+
+  // Fn on macOS (can appear as a single modifier)
   if (
-    combo.key &&
-    ["Insert", "Pause", "ScrollLock", "PrintScreen"].includes(combo.key)
+    !combo.key &&
+    combo.modifiers.length === 1 &&
+    combo.modifiers[0] === "Fn"
   ) {
-    return true;
+    return IS_MAC;
   }
-  // If there are at least two modifier keys together (e.g. Ctrl + Alt, Ctrl + Shift)
+
+  // Dedicated single keys (e.g. F8, RightAlt, `, CapsLock, MouseButton4)
+  if (combo.key && combo.modifiers.length === 0) {
+    if (/^F\d+$/i.test(combo.key)) return true;
+    if (SOLO_ALLOWED_KEYS.has(combo.key)) {
+      if (combo.key === "Fn" && !IS_MAC) return false;
+      return true;
+    }
+    return false;
+  }
+
+  // Multi-modifier chords (e.g. Ctrl + Alt, Ctrl + Shift, Command + Option)
   if (!combo.key && combo.modifiers.length >= 2) return true;
-  // Dedicated mouse buttons or Fn
-  if (combo.key && (MACRO_MOUSE_BUTTONS.has(combo.key) || combo.key === "Fn"))
-    return true;
-  // If there is a key and at least one modifier
+
+  // Bare single generic modifier is NOT valid alone
+  if (!combo.key && combo.modifiers.length <= 1) return false;
+
+  // Modifier(s) + key
   if (combo.key && combo.modifiers.length > 0) {
-    const accel = combo.key
-      ? [...combo.modifiers, combo.key].join("+")
-      : combo.modifiers.join("+");
+    const accel = [...combo.modifiers, combo.key].join("+");
     if (BLOCKED_SHORTCUTS.has(accel)) return false;
     return true;
   }
+
   return false;
 }
 
@@ -322,16 +402,13 @@ export function useHotkeyRecorder(
   const completeRecording = useCallback(() => {
     const accel = comboToAccelerator(draftComboRef.current);
     if (!accel) {
+      // If the released combination is not valid alone (e.g. single generic modifier),
+      // show helpful feedback but DO NOT abort recording mode!
       if (
         draftComboRef.current.key ||
         draftComboRef.current.modifiers.length > 0
       ) {
         showInvalidReleaseNotice();
-        window.api?.stopHotkeyRecording();
-        recordingActiveRef.current = false;
-        setState("idle");
-        draftComboRef.current = EMPTY_COMBO;
-        setDraftCombo(EMPTY_COMBO);
       }
       return;
     }
@@ -351,7 +428,7 @@ export function useHotkeyRecorder(
     draftComboRef.current = EMPTY_COMBO;
     setDraftCombo(EMPTY_COMBO);
     setInvalidReleaseNotice(false);
-  }, [clearWarningTimer, showInvalidReleaseNotice]);
+  }, [clearWarningTimer, showInvalidReleaseNotice, options?.target]);
 
   const hasDraftCombo = useCallback(() => {
     return (
@@ -367,7 +444,7 @@ export function useHotkeyRecorder(
     const removeModifiers = window.api.onHotkeyRecordModifiers((modifiers) => {
       updateDraftCombo((combo) => ({
         ...combo,
-        modifiers: mergeModifiers(combo.modifiers, modifiers),
+        modifiers: orderModifiers(modifiers),
       }));
     });
 
@@ -413,7 +490,7 @@ export function useHotkeyRecorder(
       if (isDomModifierKey(e)) {
         updateDraftCombo((combo) => ({
           ...combo,
-          modifiers: mergeModifiers(combo.modifiers, modifiers),
+          modifiers: modifiers.length > 0 ? modifiers : combo.modifiers,
         }));
         return;
       }
@@ -421,8 +498,8 @@ export function useHotkeyRecorder(
       const key = domKeyFromEvent(e);
       if (!key) return;
 
-      updateDraftCombo((combo) => ({
-        modifiers: mergeModifiers(combo.modifiers, modifiers),
+      updateDraftCombo(() => ({
+        modifiers,
         key,
       }));
     };

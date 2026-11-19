@@ -31,6 +31,7 @@ import { Switch } from "@renderer/components/ui/switch";
 import { PricingPlans } from "@renderer/components/upgrade-modal";
 import {
   comboDisplayKeys,
+  formatAccelerator,
   formatAcceleratorKeys,
   keyDisplayLabel,
   useHotkeyRecorder,
@@ -297,8 +298,22 @@ export default function SettingsPage(): React.JSX.Element {
       .catch(() => {});
   }, []);
 
+  const HOTKEY_PRESETS: string[] = IS_MAC
+    ? ["Control+Space", "Alt+Space", "Fn", "RightAlt", "F9", "Control+`"]
+    : [
+        "Control+Alt+Space",
+        "Control+Space",
+        "Alt+Space",
+        "RightAlt",
+        "F9",
+        "CapsLock",
+        "`",
+        "Control+`",
+      ];
+
   const handleHotkeyRecorded = useCallback((accelerator: string) => {
     setHotkey(accelerator);
+    window.api?.updateHotkey(accelerator);
     getClient()
       .api.settings[":key"].$put({
         param: { key: SETTINGS_KEYS.hotkey },
@@ -638,10 +653,10 @@ export default function SettingsPage(): React.JSX.Element {
   const liveKeys = liveModifiers.map(keyDisplayLabel);
   const draftKeys = capturedCombo ? comboDisplayKeys(capturedCombo) : liveKeys;
   const captureHint = needsModifierOrMouseButton
-    ? "Add a modifier or side mouse button · Esc to cancel"
+    ? "Add another key or modifier · Esc to cancel"
     : canSaveRecording
-      ? "Release to save · Esc to cancel"
-      : "Press a modifier or side mouse button... · Esc to cancel";
+      ? "Release keys to save · Esc to cancel"
+      : "Press any key combo or solo key (e.g. Right Alt, F9, Ctrl+Space) · Esc to cancel";
 
   const activeSectionLabel = t(`settings.sections.${activeSection}`);
 
@@ -804,23 +819,49 @@ export default function SettingsPage(): React.JSX.Element {
                 }
               >
                 {recorderState === "idle" ? (
-                  <div className="relative inline-flex">
-                    <Button
-                      variant="outline"
-                      onClick={startHotkeyRecording}
-                      className="h-auto max-w-full flex-wrap gap-3 px-3.5 py-2"
-                    >
-                      <Keyboard className="text-muted-foreground size-4 shrink-0" />
-                      <KeyComboDisplay keys={formatAcceleratorKeys(hotkey)} />
-                      <span className="text-muted-foreground ml-1 text-xs">
-                        {t("common.change")}
+                  <div className="flex flex-col gap-2.5 items-end">
+                    <div className="relative inline-flex">
+                      <Button
+                        variant="outline"
+                        onClick={startHotkeyRecording}
+                        className="h-auto max-w-full flex-wrap gap-3 px-3.5 py-2 cursor-pointer"
+                      >
+                        <Keyboard className="text-muted-foreground size-4 shrink-0" />
+                        <KeyComboDisplay keys={formatAcceleratorKeys(hotkey)} />
+                        <span className="text-muted-foreground ml-1 text-xs font-semibold">
+                          {t("common.change")}
+                        </span>
+                      </Button>
+                      {invalidReleaseNotice && (
+                        <div className="bg-popover text-popover-foreground border-border shadow-soft absolute top-[calc(100%+6px)] right-0 z-20 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-xs">
+                          {t("settings.recording.needsModifier")}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 max-w-md">
+                      <span className="text-muted-foreground text-[11px] mr-0.5">
+                        Presets:
                       </span>
-                    </Button>
-                    {invalidReleaseNotice && (
-                      <div className="bg-popover text-popover-foreground border-border shadow-soft absolute top-[calc(100%+6px)] right-0 z-20 whitespace-nowrap rounded-md border px-2.5 py-1.5 text-xs">
-                        {t("settings.recording.needsModifier")}
-                      </div>
-                    )}
+                      {HOTKEY_PRESETS.map((preset) => {
+                        const isSelected =
+                          hotkey.toLowerCase() === preset.toLowerCase();
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => handleHotkeyRecorded(preset)}
+                            className={cn(
+                              "text-xs px-2 py-1 rounded-md border transition-colors cursor-pointer",
+                              isSelected
+                                ? "border-primary bg-primary/10 text-primary font-medium"
+                                : "border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground",
+                            )}
+                          >
+                            {formatAccelerator(preset)}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 ) : (
                   <div className="border-primary/60 bg-primary/5 relative inline-flex max-w-full flex-wrap items-center gap-3 rounded-lg border px-3.5 py-2">
@@ -846,7 +887,7 @@ export default function SettingsPage(): React.JSX.Element {
                       variant="outline"
                       size="sm"
                       onClick={cancelHotkeyRecording}
-                      className="ml-1"
+                      className="ml-1 cursor-pointer"
                     >
                       {t("common.cancel")}
                     </Button>

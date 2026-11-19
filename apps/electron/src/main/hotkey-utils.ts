@@ -16,6 +16,7 @@ export function normalizeAccelerator(accel: string): string {
         return "Command";
       if (lower === "alt" || lower === "option") return "Alt";
       if (lower === "shift") return "Shift";
+      if (lower === "super" || lower === "win") return "Super";
       if (lower === "commandorcontrol" || lower === "cmdorctrl")
         return "CommandOrControl";
       if (lower === "space") return "Space";
@@ -24,6 +25,17 @@ export function normalizeAccelerator(accel: string): string {
       if (lower === "backspace") return "Backspace";
       if (lower === "delete" || lower === "del") return "Delete";
       if (lower === "tab") return "Tab";
+      if (lower === "capslock") return "CapsLock";
+      if (lower === "numlock") return "NumLock";
+      if (lower === "scrolllock") return "ScrollLock";
+      if (lower === "printscreen") return "PrintScreen";
+      if (lower === "pause") return "Pause";
+      if (lower === "insert") return "Insert";
+      if (lower === "home") return "Home";
+      if (lower === "end") return "End";
+      if (lower === "pageup") return "PageUp";
+      if (lower === "pagedown") return "PageDown";
+      if (lower === "backquote" || lower === "`") return "`";
       if (lower === "rightalt" || lower === "rightoption") return "RightAlt";
       if (lower === "rightcontrol" || lower === "rightctrl")
         return "RightControl";
