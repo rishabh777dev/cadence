@@ -1,7 +1,7 @@
 export const REPO_OWNER = "rishabh777dev";
 export const REPO_NAME = "cadence";
-export const FALLBACK_TAG = "v0.7.1";
-export const FALLBACK_VERSION = "0.7.1";
+export const FALLBACK_TAG = "v0.7.2";
+export const FALLBACK_VERSION = "0.7.2";
 
 export interface ReleaseAsset {
   name: string;
@@ -200,7 +200,7 @@ export async function getLatestRelease(): Promise<ReleaseInfo> {
     version: FALLBACK_VERSION,
     name: `Cadence ${FALLBACK_TAG} Desktop Release`,
     htmlUrl: `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/tag/${FALLBACK_TAG}`,
-    publishedAt: "2025-05-18T10:15:00Z",
+    publishedAt: "2026-12-01T03:10:00Z",
     assets: [],
   };
 }
