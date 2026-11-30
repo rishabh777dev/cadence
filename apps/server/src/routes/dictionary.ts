@@ -8,6 +8,7 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { getDb } from "../lib/db.js";
+import { invalidateDictionaryCache } from "../lib/dictionary-replacements.js";
 
 interface DictionaryRow {
   id: number;
@@ -98,6 +99,8 @@ const dictionary = new Hono()
         .prepare(`INSERT INTO dictionary (key, value) VALUES (?, ?)`)
         .run(body.key.trim().toLowerCase(), body.value.trim());
 
+      invalidateDictionaryCache(db);
+
       return c.json(
         {
           id: result.lastInsertRowid,
@@ -131,6 +134,8 @@ const dictionary = new Hono()
         `UPDATE dictionary SET key = ?, value = ?, updated_at = datetime('now') WHERE id = ?`,
       ).run(newKey, newValue, id);
 
+      invalidateDictionaryCache(db);
+
       return c.json({ id, key: newKey, value: newValue });
     } catch {
       return c.json(
@@ -143,6 +148,7 @@ const dictionary = new Hono()
     const db = getDb();
     const id = Number(c.req.param("id"));
     db.prepare("DELETE FROM dictionary WHERE id = ?").run(id);
+    invalidateDictionaryCache(db);
     return c.json({ ok: true });
   })
   .post("/export", zValidator("json", exportSchema), (c) => {
@@ -180,6 +186,10 @@ const dictionary = new Hono()
       } else {
         skipped++;
       }
+    }
+
+    if (imported > 0) {
+      invalidateDictionaryCache(db);
     }
 
     return c.json({ imported, skipped });

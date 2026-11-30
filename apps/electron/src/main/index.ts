@@ -58,7 +58,6 @@ import {
   stopWhisperServer,
 } from "@cadence-voice/server";
 import { createAppLogger, enableFileLogging } from "@cadence-voice/utils";
-import { serverUrlSchema } from "@cadence-voice/validations";
 import { electronApp, is, optimizer } from "@electron-toolkit/utils";
 import {
   app,
@@ -97,7 +96,6 @@ import { normalizeAccelerator } from "./hotkey-utils";
 import { NativeKeyListener } from "./key-listener";
 import * as linuxAutostart from "./linux-autostart";
 import { checkLinuxSetup } from "./linux-setup";
-import { MicListener } from "./mic-listener";
 import {
   captureSelectedText,
   isWaylandSession,
@@ -229,9 +227,20 @@ function writeSettings(patch: Record<string, unknown>): void {
  * The local server is always started regardless, so switching back to local
  * (or between remotes) never requires a restart — see the startup block.
  */
+/** Parse an optional server URL, normalizing via URL and stripping trailing slashes. */
+function parseServerUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed === "") return "";
+  try {
+    return new URL(trimmed).href.replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+
 function getServerUrl(): string {
-  const parsed = serverUrlSchema.safeParse(readSettings().serverUrl);
-  return parsed.success ? parsed.data : "";
+  return parseServerUrl(readSettings().serverUrl) ?? "";
 }
 
 /** Optional bearer token sent to a configured server ("" = none). */
@@ -310,7 +319,6 @@ let currentHotkeyAccel: string | null = null;
 let hotkeyActivationMode: "hold" | "toggle" = "hold";
 let magicEditPressed = false;
 let currentMagicEditAccel: string | null = null;
-let micListener: MicListener | null = null;
 let hotkeyRecorder: HotkeyRecorder | null = null;
 const audioPlaybackController = new AudioPlaybackController();
 
@@ -692,12 +700,17 @@ async function buildSettingsWindow(initialPath?: string): Promise<void> {
     settingsWindow!.focus();
   });
 
+  settingsWindow.on("blur", () => {
+    mainWindow?.webContents.send("models:changed");
+  });
+
   settingsWindow.on("closed", () => {
     if (hotkeyRecorder) {
       stopHotkeyRecorderProcess();
       scheduleHotkeyRegistration(currentHotkeyAccel ?? undefined);
     }
     settingsWindow = null;
+    mainWindow?.webContents.send("models:changed");
   });
 
   settingsWindow.on("enter-full-screen", () => {
@@ -1543,10 +1556,6 @@ async function factoryReset(): Promise<void> {
       keyListener.stop();
       keyListener = null;
     }
-    if (micListener) {
-      micListener.stop();
-      micListener = null;
-    }
     if (process.platform === "win32") {
       globalShortcut.unregisterAll();
     }
@@ -2026,9 +2035,9 @@ if (!gotTheLock) {
     // renderers re-point their clients on the "server:changed" broadcast and on
     // the next transcription's refreshApiBase(). Invalid values are ignored.
     ipcMain.handle("server:set-url", (_event, url: unknown) => {
-      const parsed = serverUrlSchema.safeParse(url);
-      if (parsed.success) {
-        writeSettings({ serverUrl: parsed.data });
+      const parsed = parseServerUrl(url);
+      if (parsed !== null) {
+        writeSettings({ serverUrl: parsed });
         broadcastServerChanged();
       }
       return getServerUrl();
@@ -2387,7 +2396,7 @@ if (!gotTheLock) {
     }
 
     // -- Auto-update helpers --
-    const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
+    const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
     let updateCheckTimer: ReturnType<typeof setInterval> | null = null;
 
     // With autoDownload on, checkForUpdates() also starts the asset download and
@@ -2670,16 +2679,6 @@ if (!gotTheLock) {
         scheduleMagicEditHotkeyRegistration(configuredMagicEdit);
       }
     });
-
-    // Start microphone activity monitoring
-    micListener = new MicListener({
-      excludePid: process.pid,
-      onStateChange: (state) => {
-        mainWindow?.webContents.send("mic:activity-changed", state);
-        settingsWindow?.webContents.send("mic:activity-changed", state);
-      },
-    });
-    micListener.start();
 
     // Listen for hotkey changes from the settings UI
     ipcMain.on("hotkey:update", (_event, newHotkey: string) => {
@@ -3327,10 +3326,6 @@ app.on("will-quit", () => {
     magicEditKeyListener.stop();
     magicEditKeyListener = null;
   }
-  if (micListener) {
-    micListener.stop();
-    micListener = null;
-  }
   globalShortcut.unregisterAll();
 });
 
@@ -3369,10 +3364,6 @@ function cleanupBeforeQuit(): void {
   if (magicEditKeyListener) {
     magicEditKeyListener.stop();
     magicEditKeyListener = null;
-  }
-  if (micListener) {
-    micListener.stop();
-    micListener = null;
   }
   stopHotkeyRecorderProcess();
   globalShortcut.unregisterAll();

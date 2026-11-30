@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
-import { PostHog } from "posthog-node";
+import type { PostHog } from "posthog-node";
 import { getDb } from "./db.js";
 
 let _client: PostHog | null = null;
+let _clientPromise: Promise<PostHog> | null = null;
 
 const POSTHOG_API_KEY =
   process.env.CADENCE_POSTHOG_KEY || process.env.POSTHOG_API_KEY || "";
@@ -34,22 +35,32 @@ function isEnabled(): boolean {
   return true;
 }
 
-function getClient(): PostHog {
-  if (_client) return _client;
-
-  _client = new PostHog(POSTHOG_API_KEY, {
-    host: POSTHOG_HOST,
-    enableExceptionAutocapture: true,
-  });
-  // Super properties: attached to every event for the client's lifetime
-  // (manual capture, captureException, and autocaptured exceptions), so each
-  // event records the release and environment it came from. Event-level
-  // properties still override these.
-  _client.register({
-    app_version: process.env.FREESTYLE_APP_VERSION ?? "unknown",
-    environment: getEnvironment(),
-  });
-  return _client;
+function getClient(): Promise<PostHog> {
+  if (_client) return Promise.resolve(_client);
+  if (!_clientPromise) {
+    _clientPromise = import("posthog-node")
+      .then(({ PostHog }) => {
+        const client = new PostHog(POSTHOG_API_KEY, {
+          host: POSTHOG_HOST,
+          enableExceptionAutocapture: true,
+        });
+        // Super properties: attached to every event for the client's lifetime
+        // (manual capture, captureException, and autocaptured exceptions), so each
+        // event records the release and environment it came from. Event-level
+        // properties still override these.
+        client.register({
+          app_version: process.env.FREESTYLE_APP_VERSION ?? "unknown",
+          environment: getEnvironment(),
+        });
+        _client = client;
+        return client;
+      })
+      .catch((err) => {
+        _clientPromise = null;
+        throw err;
+      });
+  }
+  return _clientPromise;
 }
 
 let _deviceId: string | null = null;
@@ -97,13 +108,16 @@ export function identifyCloudUser(user: CloudIdentity): void {
   _userDistinctId = user.id;
   try {
     if (!isEnabled()) return;
-    const client = getClient();
-    // Merge the prior anonymous (device) person into the identified user.
-    client.alias({ distinctId: user.id, alias: getDeviceId() });
-    client.identify({
-      distinctId: user.id,
-      properties: { email: user.email, name: user.name ?? undefined },
-    });
+    void getClient()
+      .then((client) => {
+        // Merge the prior anonymous (device) person into the identified user.
+        client.alias({ distinctId: user.id, alias: getDeviceId() });
+        client.identify({
+          distinctId: user.id,
+          properties: { email: user.email, name: user.name ?? undefined },
+        });
+      })
+      .catch(() => {});
   } catch {
     // Never let analytics errors affect the app
   }
@@ -119,11 +133,15 @@ export function capture(
 ): void {
   try {
     if (!isEnabled()) return;
-    getClient().capture({
-      distinctId: activeDistinctId(),
-      event,
-      properties,
-    });
+    void getClient()
+      .then((client) => {
+        client.capture({
+          distinctId: activeDistinctId(),
+          event,
+          properties,
+        });
+      })
+      .catch(() => {});
   } catch {
     // Never let analytics errors affect the app
   }
@@ -135,19 +153,26 @@ export function captureException(
 ): void {
   try {
     if (!isEnabled()) return;
-    getClient().captureException(
-      error,
-      activeDistinctId(),
-      additionalProperties,
-    );
+    void getClient()
+      .then((client) => {
+        client.captureException(
+          error,
+          activeDistinctId(),
+          additionalProperties,
+        );
+      })
+      .catch(() => {});
   } catch {
     // Never let analytics errors affect the app
   }
 }
 
 export async function shutdownPosthog(): Promise<void> {
-  if (_client) {
-    await _client.shutdown();
-    _client = null;
+  const client =
+    _client ?? (_clientPromise ? await _clientPromise.catch(() => null) : null);
+  _client = null;
+  _clientPromise = null;
+  if (client) {
+    await client.shutdown();
   }
 }

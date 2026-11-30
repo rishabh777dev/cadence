@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { invalidateDictionaryCache } from "./dictionary-replacements.js";
 import { initSchema } from "./schema.js";
 
 let db: DatabaseSync | null = null;
@@ -33,6 +34,7 @@ export function getDb(): DatabaseSync {
 
 export function closeDb(): void {
   if (db) {
+    invalidateDictionaryCache(db);
     db.close();
     db = null;
   }

@@ -21,7 +21,13 @@ import { buildPluginLlm } from "./llm.js";
  * rather than failing the whole request.
  */
 export async function createHookApi(): Promise<HookApi> {
-  const llm = await buildPluginLlm();
+  const registry = plugins();
+  const hasPipelineHooks =
+    registry.has("beforeTranscribe") ||
+    registry.has("afterTranscribe") ||
+    registry.has("beforeCleanup") ||
+    registry.has("afterCleanup");
+  const llm = hasPipelineHooks ? await buildPluginLlm() : undefined;
   return sdkCreateHookApi({ llm });
 }
 

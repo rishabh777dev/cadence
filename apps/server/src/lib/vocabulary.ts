@@ -1,5 +1,6 @@
 ﻿import { createAppLogger } from "@cadence-voice/utils";
 import { getDb } from "./db.js";
+import { loadDictionaryKeys } from "./dictionary-replacements.js";
 
 const log = createAppLogger("vocabulary");
 
@@ -55,6 +56,48 @@ export function buildVocabularyNoteText(
   return lines.length > 0 ? lines.join("\n") : undefined;
 }
 
+const DICTIONARY_BIAS_KEY_MAX_CHARS = 48;
+const DICTIONARY_BIAS_MAX_TERMS = 50;
+
+/**
+ * Merge explicit vocabulary terms (highest priority) with short dictionary
+ * trigger keys so STT recognizes voice shortcuts reliably on first pass.
+ */
+export function loadAsrBiasTerms(vocabEntries: VocabularyEntry[]): string[] {
+  const seen = new Set<string>();
+  const terms: string[] = [];
+
+  for (const entry of vocabEntries) {
+    const t = entry.term.trim();
+    if (!t) continue;
+    const lower = t.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    terms.push(t);
+  }
+
+  let dictKeys: string[] = [];
+  try {
+    dictKeys = loadDictionaryKeys(getDb());
+  } catch {
+    dictKeys = [];
+  }
+
+  let addedDict = 0;
+  for (const rawKey of dictKeys) {
+    if (addedDict >= DICTIONARY_BIAS_MAX_TERMS) break;
+    const key = rawKey.trim();
+    if (!key || key.length > DICTIONARY_BIAS_KEY_MAX_CHARS) continue;
+    const lower = key.toLowerCase();
+    if (seen.has(lower)) continue;
+    seen.add(lower);
+    terms.push(key);
+    addedDict++;
+  }
+
+  return terms;
+}
+
 /**
  * Raw custom-vocabulary bias forwarded to Freestyle Cloud's `/v2/transcribe`.
  * The cloud assembles the recognizer prompt from these terms, so the desktop
@@ -67,13 +110,14 @@ export interface CloudVocabularyBias {
 }
 
 /**
- * Collect the user's vocabulary terms for the cloud batch transcription path.
- * Returns `undefined` when there is nothing to send so callers can omit the
- * field entirely.
+ * Collect the user's vocabulary terms and dictionary trigger keys for the cloud
+ * batch transcription path. Returns `undefined` when there is nothing to send
+ * so callers can omit the field entirely.
  */
 export function getCloudVocabularyBias(): CloudVocabularyBias | undefined {
   const entries = loadVocabularyEntries();
-  if (entries.length === 0) return undefined;
+  const terms = loadAsrBiasTerms(entries);
+  if (terms.length === 0) return undefined;
   const text = buildVocabularyNoteText(entries);
-  return { terms: entries.map((e) => e.term), ...(text ? { text } : {}) };
+  return { terms, ...(text ? { text } : {}) };
 }

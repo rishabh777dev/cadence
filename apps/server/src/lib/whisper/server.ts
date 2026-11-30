@@ -16,7 +16,7 @@ const serverLog = createAppLogger("whisper-server");
 const MAX_RESTARTS = 3;
 const RESTART_COOLDOWN_MS = 3_000;
 const STABILITY_THRESHOLD_MS = 30_000;
-const DEFAULT_KEEP_ALIVE_MINUTES = 10;
+const DEFAULT_KEEP_ALIVE_MINUTES = 3;
 const MAX_KEEP_ALIVE_MINUTES = 10;
 
 let serverProcess: ChildProcess | null = null;

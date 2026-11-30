@@ -22,9 +22,12 @@ export interface ViewBounds {
  * `session` partition so one plugin's page can't read another's
  * storage/cookies even though they share the loopback origin.
  */
+const DETACHED_VIEW_TTL_MS = 60_000;
+
 export class PluginViewManager {
   /** Cache of loaded plugin views, keyed by `slug/pageId`. */
   private views = new Map<string, WebContentsView>();
+  private evictionTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private window: BrowserWindow | null = null;
   /** The currently visible page key, or null when hidden. */
   private activeKey: string | null = null;
@@ -76,6 +79,7 @@ export class PluginViewManager {
     // Re-attach from cache if available.
     const cached = this.views.get(key);
     if (cached) {
+      this.cancelEviction(key);
       if (this.activeKey !== key) {
         this.window.contentView.addChildView(cached);
         this.activeKey = key;
@@ -193,17 +197,43 @@ export class PluginViewManager {
     this.destroyAll();
   }
 
-  /** Detach a single view from the window without destroying it. */
+  /** Detach a single view from the window and schedule eviction if left idle. */
   private detachView(key: string): void {
     const view = this.views.get(key);
     if (!view) return;
     if (this.window && !this.window.isDestroyed()) {
       this.window.contentView.removeChildView(view);
     }
+    this.scheduleEviction(key);
+  }
+
+  private cancelEviction(key: string): void {
+    const timer = this.evictionTimers.get(key);
+    if (timer) {
+      clearTimeout(timer);
+      this.evictionTimers.delete(key);
+    }
+  }
+
+  private scheduleEviction(key: string): void {
+    this.cancelEviction(key);
+    const timer = setTimeout(() => {
+      this.evictionTimers.delete(key);
+      if (this.activeKey === key) return;
+      const view = this.views.get(key);
+      if (!view) return;
+      this.views.delete(key);
+      view.webContents.close();
+    }, DETACHED_VIEW_TTL_MS);
+    this.evictionTimers.set(key, timer);
   }
 
   /** Destroy all cached views. */
   private destroyAll(): void {
+    for (const timer of this.evictionTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.evictionTimers.clear();
     for (const [, view] of this.views) {
       if (this.window && !this.window.isDestroyed()) {
         this.window.contentView.removeChildView(view);

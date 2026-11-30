@@ -3,7 +3,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { createAppLogger } from "@cadence-voice/utils";
 import { pluginSlug } from "cadence-voice";
-import * as tar from "tar";
 
 const log = createAppLogger("plugin-installer");
 
@@ -125,7 +124,8 @@ export async function uninstallPackage(
 }
 
 /** Extract gzipped-tar bytes into `cwd`, stripping the leading `package/`. */
-function extractBuffer(bytes: Buffer, cwd: string): Promise<void> {
+async function extractBuffer(bytes: Buffer, cwd: string): Promise<void> {
+  const tar = await import("tar");
   return new Promise((resolve, reject) => {
     const stream = tar.x({ cwd, strip: 1 });
     stream.on("error", reject);

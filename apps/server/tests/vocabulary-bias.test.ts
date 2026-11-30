@@ -248,6 +248,45 @@ describe("resolveAsrVocabularyBias", () => {
       expect(bias.text).toContain("Soniox: speech-to-text provider");
     }
   });
+
+  it("includes short dictionary trigger keys after vocabulary terms", async () => {
+    const { getDb } = await import("../src/lib/db.js");
+    const { invalidateDictionaryCache } = await import(
+      "../src/lib/dictionary-replacements.js"
+    );
+    const { resolveAsrVocabularyBias } = await import(
+      "../src/lib/vocabulary-bias.js"
+    );
+    const { getCloudVocabularyBias } = await import("../src/lib/vocabulary.js");
+
+    const db = getDb();
+    db.exec("DELETE FROM vocabulary");
+    db.exec("DELETE FROM dictionary");
+    db.prepare("INSERT INTO vocabulary (term, notes) VALUES (?, ?)").run(
+      "Cadence",
+      null,
+    );
+    db.prepare("INSERT INTO dictionary (key, value) VALUES (?, ?)").run(
+      "my github",
+      "https://github.com/rishabh777dev",
+    );
+    db.prepare("INSERT INTO dictionary (key, value) VALUES (?, ?)").run(
+      "cadence",
+      "Cadence",
+    );
+    invalidateDictionaryCache(db);
+
+    const bias = resolveAsrVocabularyBias("deepgram", "nova-3", false);
+    expect(bias).toEqual({
+      kind: "deepgram-keyterms",
+      terms: ["Cadence", "my github"],
+    });
+
+    const cloudBias = getCloudVocabularyBias();
+    expect(cloudBias).toEqual({
+      terms: ["Cadence", "my github"],
+    });
+  });
 });
 
 describe("soniox", () => {

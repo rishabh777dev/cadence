@@ -50,6 +50,11 @@ const api = {
     ipcRenderer.on("server:changed", handler);
     return () => ipcRenderer.removeListener("server:changed", handler);
   },
+  onModelsChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback();
+    ipcRenderer.on("models:changed", handler);
+    return () => ipcRenderer.removeListener("models:changed", handler);
+  },
   // Reveal the diagnostic logs folder (freestyle.log) in the OS file manager.
   openLogsFolder: (): Promise<boolean> =>
     ipcRenderer.invoke("logs:open-folder"),

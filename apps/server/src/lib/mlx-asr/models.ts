@@ -1,7 +1,6 @@
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { listFiles, snapshotDownload } from "@huggingface/hub";
 import { getDb } from "../db.js";
 import {
   assertEnoughDiskSpace,
@@ -255,6 +254,7 @@ export async function downloadMlxModel(modelId: string): Promise<void> {
   active.lastUpdate = Date.now();
   active.lastBytes = 0;
 
+  const { listFiles, snapshotDownload } = await import("@huggingface/hub");
   const repo = { type: "model", name: model.hfId } as const;
 
   try {

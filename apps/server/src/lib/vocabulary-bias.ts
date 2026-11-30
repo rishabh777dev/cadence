@@ -1,6 +1,7 @@
 import { stripProviderPrefix } from "./streaming/types.js";
 import {
   buildVocabularyNoteText,
+  loadAsrBiasTerms,
   loadVocabularyEntries,
 } from "./vocabulary.js";
 
@@ -197,7 +198,7 @@ export function resolveAsrVocabularyBias(
   return buildAsrVocabularyBias(
     providerId,
     modelId,
-    entries.map((e) => e.term),
+    loadAsrBiasTerms(entries),
     streaming,
     buildVocabularyNoteText(entries),
   );

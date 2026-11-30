@@ -34,7 +34,11 @@ import {
   postProcessWithFreestyleCloud,
 } from "./cadence-cloud.js";
 import { getDb, readSetting } from "./db.js";
-import { applyDictionaryReplacements } from "./dictionary-replacements.js";
+import {
+  applyDictionaryReplacements,
+  matchStandaloneDictionaryShortcut,
+  recordDictionaryUsage,
+} from "./dictionary-replacements.js";
 import { ensureCleanupPromptConfigFresh } from "./editor/prompt-config.js";
 import { buildRewritePrompt } from "./editor/prompts.js";
 import { getRewritePromptContext } from "./editor/rewrite-context.js";
@@ -241,11 +245,15 @@ export async function applyFinalRewrites(
   appContext: string | null,
   rawForCleanedEvent?: string,
   api?: HookApi,
+  options?: { skipDictionary?: boolean },
 ): Promise<string> {
   const effectiveAppContext = resolveAppContextForCleanup(appContext);
   const hookApi = api ?? (await createHookApi());
+  if (hookApi.control.state !== "running") {
+    return text;
+  }
   let out = text;
-  if (out.trim()) {
+  if (!options?.skipDictionary && out.trim()) {
     out = applyDictionaryReplacements(out, getDb());
   }
 
@@ -317,16 +325,47 @@ export async function postProcess(
   }
 
   let cleanedText = normalizedRawText;
+  let appliedShortcut = false;
   const handoffStart = Date.now();
   const llm = defaults.llm;
   const llmStart = Date.now();
   let handoffMs = 0;
+
+  const shortcutMatch =
+    api.control.state === "running"
+      ? matchStandaloneDictionaryShortcut(normalizedRawText, getDb(), {
+          incrementUsage: false,
+        })
+      : null;
 
   // A plugin already consumed/aborted the pipeline in an earlier stage (e.g.
   // `afterTranscribe`) — skip cleanup entirely rather than spending an LLM
   // call on text the pipeline has already decided not to deliver.
   if (api.control.state !== "running") {
     cleanedText = normalizedRawText;
+  } else if (shortcutMatch) {
+    // Fast-path: standalone dictionary shortcuts never need an LLM cleanup
+    // roundtrip. Honor `beforeCleanup` hooks if present so control plugins
+    // can still consume/abort cleanly.
+    if (plugins().has("beforeCleanup")) {
+      await plugins().run(
+        "beforeCleanup",
+        {
+          text: normalizedRawText,
+          appContext: parsedContext,
+          destination: resolvedDestination,
+        },
+        { system: [] as string[], destination: resolvedDestination },
+        api,
+      );
+    }
+    if (api.control.state === "running") {
+      recordDictionaryUsage(getDb(), [shortcutMatch.id]);
+      cleanedText = shortcutMatch.value;
+      appliedShortcut = true;
+    } else {
+      cleanedText = normalizedRawText;
+    }
   } else if (llm && isLlmCleanupEnabled()) {
     // Resolved cleanup config for both Freestyle Cloud and local-model paths.
     const {
@@ -528,6 +567,7 @@ export async function postProcess(
     appContext,
     normalizedRawText,
     api,
+    appliedShortcut ? { skipDictionary: true } : undefined,
   );
 
   if (inputTokens > 0 || outputTokens > 0) {

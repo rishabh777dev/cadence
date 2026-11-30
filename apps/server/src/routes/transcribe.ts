@@ -9,7 +9,8 @@ import {
   prewarmFreestyleCloudConnection,
   transcribeWithFreestyleCloud,
 } from "../lib/cadence-cloud.js";
-import { readSetting } from "../lib/db.js";
+import { getDb, readSetting } from "../lib/db.js";
+import { matchStandaloneDictionaryShortcut } from "../lib/dictionary-replacements.js";
 import { getRewritePromptContext } from "../lib/editor/rewrite-context.js";
 import { formatError } from "../lib/format-error.js";
 import { saveProcessedHistory, saveRawHistory } from "../lib/history-store.js";
@@ -42,7 +43,12 @@ import { invalidateSession } from "../lib/sessions.js";
 import { CloudAuthError } from "../lib/streaming/providers/cadence-cloud.js";
 import { getProvider } from "../lib/streaming/registry.js";
 import { stripProviderPrefix } from "../lib/streaming/types.js";
-import { getApiKeyForProvider } from "../lib/streaming-stt.js";
+import {
+  getApiKeyForProvider,
+  supportsSessionTransport,
+  supportsStreaming,
+  voiceProviderCategory,
+} from "../lib/streaming-stt.js";
 import { getCloudVocabularyBias } from "../lib/vocabulary.js";
 import {
   buildAsrVocabularyBias,
@@ -313,16 +319,30 @@ const transcribeRoute = new Hono().post("/", async (c) => {
           if (!rawText.trim() || api.control.state !== "running") {
             return suppressedResponse();
           }
-          // The cloud already ran STT + LLM cleanup; still apply the
-          // local-only dictionary replacements and `afterCleanup` plugin hook
-          // on the way out. Fall back to the raw transcript when the cloud
-          // returns an empty cleaned string (`||`, not `??`, so "" is caught).
-          const cleaned = await applyFinalRewrites(
-            sanitizeTranscriptText(result.cleaned || rawText),
-            appContext,
-            rawText,
-            api,
+          // The cloud already ran STT + LLM cleanup; prioritize standalone
+          // dictionary shortcut matches on raw/cleaned text so LLM rewrites or
+          // ASR trailing periods cannot corrupt URL/snippet shortcuts, then apply
+          // local dictionary replacements and `afterCleanup` plugin hook.
+          const cleanedCandidate = sanitizeTranscriptText(
+            result.cleaned || rawText,
           );
+          const standaloneShortcut =
+            matchStandaloneDictionaryShortcut(rawText, getDb()) ??
+            matchStandaloneDictionaryShortcut(cleanedCandidate, getDb());
+          const cleaned = standaloneShortcut
+            ? await applyFinalRewrites(
+                standaloneShortcut.value,
+                appContext,
+                rawText,
+                api,
+                { skipDictionary: true },
+              )
+            : await applyFinalRewrites(
+                cleanedCandidate,
+                appContext,
+                rawText,
+                api,
+              );
           // An `afterCleanup` plugin can consume/abort here too. Terminal
           // control state suppresses delivery on every path, so blank the
           // output rather than returning text the pipeline decided to drop.
@@ -667,55 +687,79 @@ export default transcribeRoute;
  * `/transcribe`) so it can be added to the typed RPC surface without reindenting
  * the large batch-transcribe handler above.
  */
-export const transcribePreWarmRoute = new Hono().post("/pre-warm", (c) => {
-  try {
-    // Warm the cleanup LLM connection while the user is still speaking, so the
-    // post-transcription handoff reuses a hot socket. Independent of the voice
-    // provider; a no-op unless cleanup is enabled and the configured provider
-    // supports prewarming (e.g. Groq).
-    prewarmPostProcess();
-
-    const defaults = getDefaultModels();
-    const provider = defaults.voice?.provider;
-
-    // Warm the Freestyle Cloud TLS connection when this dictation will reach the
-    // cloud — cloud voice (the transcribe POST) or cloud cleanup (when cleanup
-    // is enabled). undici pools the socket by origin for the real request.
-    const cloudCleanup =
-      defaults.llm?.provider === FREESTYLE_CLOUD_PROVIDER_ID &&
-      readSetting("llm_cleanup") === "true";
-    if (provider === FREESTYLE_CLOUD_PROVIDER_ID || cloudCleanup) {
-      const token = getApiKeyForProvider(FREESTYLE_CLOUD_PROVIDER_ID);
-      if (token) prewarmFreestyleCloudConnection(token);
+export const transcribePreWarmRoute = new Hono()
+  .get("/transport", (c) => {
+    const voice = getDefaultModels().voice;
+    if (!voice) {
+      return c.json({
+        configured: false,
+        model: "",
+        streaming: false,
+        sessionTransport: false,
+        providerCategory: null as string | null,
+      });
     }
 
-    if (!defaults.voice || !provider) {
+    return c.json({
+      configured: true,
+      model: stripProviderPrefix(voice.model_id),
+      streaming: supportsStreaming(voice.provider, voice.model_id),
+      sessionTransport: supportsSessionTransport(
+        voice.provider,
+        voice.model_id,
+      ),
+      providerCategory: voiceProviderCategory(voice.provider),
+    });
+  })
+  .post("/pre-warm", (c) => {
+    try {
+      // Warm the cleanup LLM connection while the user is still speaking, so the
+      // post-transcription handoff reuses a hot socket. Independent of the voice
+      // provider; a no-op unless cleanup is enabled and the configured provider
+      // supports prewarming (e.g. Groq).
+      prewarmPostProcess();
+
+      const defaults = getDefaultModels();
+      const provider = defaults.voice?.provider;
+
+      // Warm the Freestyle Cloud TLS connection when this dictation will reach the
+      // cloud — cloud voice (the transcribe POST) or cloud cleanup (when cleanup
+      // is enabled). undici pools the socket by origin for the real request.
+      const cloudCleanup =
+        defaults.llm?.provider === FREESTYLE_CLOUD_PROVIDER_ID &&
+        readSetting("llm_cleanup") === "true";
+      if (provider === FREESTYLE_CLOUD_PROVIDER_ID || cloudCleanup) {
+        const token = getApiKeyForProvider(FREESTYLE_CLOUD_PROVIDER_ID);
+        if (token) prewarmFreestyleCloudConnection(token);
+      }
+
+      if (!defaults.voice || !provider) {
+        return c.json({ ok: true, warming: null });
+      }
+
+      const modelId = stripProviderPrefix(defaults.voice.model_id);
+
+      if (provider === WHISPER_PROVIDER_ID) {
+        if (!isServerBinaryAvailable()) {
+          return c.json({ ok: true, warming: null });
+        }
+        startInBackground(modelId);
+        return c.json({ ok: true, warming: "whisper" });
+      }
+
+      if (provider === MLX_ASR_PROVIDER_ID) {
+        if (!canRunMlxAsr()) return c.json({ ok: true, warming: null });
+        if (getMlxModelStatus(modelId)?.status !== "ready") {
+          return c.json({ ok: true, warming: null });
+        }
+        startMlxInBackground(modelId);
+        return c.json({ ok: true, warming: "mlx" });
+      }
+
+      return c.json({ ok: true, warming: null });
+    } catch {
+      // Best-effort warmup — DB not ready or any other init issue is non-fatal;
+      // the lazy start at submission time remains the fallback.
       return c.json({ ok: true, warming: null });
     }
-
-    const modelId = stripProviderPrefix(defaults.voice.model_id);
-
-    if (provider === WHISPER_PROVIDER_ID) {
-      if (!isServerBinaryAvailable()) {
-        return c.json({ ok: true, warming: null });
-      }
-      startInBackground(modelId);
-      return c.json({ ok: true, warming: "whisper" });
-    }
-
-    if (provider === MLX_ASR_PROVIDER_ID) {
-      if (!canRunMlxAsr()) return c.json({ ok: true, warming: null });
-      if (getMlxModelStatus(modelId)?.status !== "ready") {
-        return c.json({ ok: true, warming: null });
-      }
-      startMlxInBackground(modelId);
-      return c.json({ ok: true, warming: "mlx" });
-    }
-
-    return c.json({ ok: true, warming: null });
-  } catch {
-    // Best-effort warmup — DB not ready or any other init issue is non-fatal;
-    // the lazy start at submission time remains the fallback.
-    return c.json({ ok: true, warming: null });
-  }
-});
+  });

@@ -13,7 +13,6 @@ import {
 } from "@renderer/lib/cleanup-app-context";
 import { Recorder } from "@renderer/lib/recorder";
 import { Streamer } from "@renderer/lib/streamer";
-import { Sparkles } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type AudioPlaybackMode,
@@ -39,6 +38,10 @@ let _soundEnabled = true;
 let _outputMode = "paste";
 let _audioPlaybackMode: AudioPlaybackMode = "off";
 let _toneCtx: AudioContext | null = null;
+let _toneSuspendTimer: ReturnType<typeof setTimeout> | null = null;
+let _toneCloseTimer: ReturnType<typeof setTimeout> | null = null;
+
+const TONE_IDLE_CLOSE_MS = 15_000;
 
 /**
  * Whether any loaded plugin implements `beforeOutput` (a suppression-capable
@@ -79,6 +82,24 @@ async function refreshBeforeOutputHookPresence(): Promise<void> {
   }
 }
 
+function closeToneCtx(): void {
+  if (_toneSuspendTimer) {
+    clearTimeout(_toneSuspendTimer);
+    _toneSuspendTimer = null;
+  }
+  if (_toneCloseTimer) {
+    clearTimeout(_toneCloseTimer);
+    _toneCloseTimer = null;
+  }
+  if (_toneCtx) {
+    const ctx = _toneCtx;
+    _toneCtx = null;
+    if (ctx.state !== "closed") {
+      void ctx.close().catch(() => {});
+    }
+  }
+}
+
 function getToneCtx(): AudioContext {
   if (!_toneCtx || _toneCtx.state === "closed") _toneCtx = new AudioContext();
   return _toneCtx;
@@ -93,6 +114,14 @@ const TONE_PRESETS: Record<TonePreset, { freq: number; ms: number }> = {
 async function playTone(preset: TonePreset, volume = 0.16): Promise<void> {
   if (!_soundEnabled) return;
   const { freq, ms } = TONE_PRESETS[preset];
+  if (_toneSuspendTimer) {
+    clearTimeout(_toneSuspendTimer);
+    _toneSuspendTimer = null;
+  }
+  if (_toneCloseTimer) {
+    clearTimeout(_toneCloseTimer);
+    _toneCloseTimer = null;
+  }
   try {
     const ctx = getToneCtx();
     if (ctx.state === "suspended") await ctx.resume();
@@ -112,6 +141,18 @@ async function playTone(preset: TonePreset, volume = 0.16): Promise<void> {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + dur + 0.02);
+
+    _toneSuspendTimer = setTimeout(() => {
+      _toneSuspendTimer = null;
+      if (_toneCtx === ctx && ctx.state === "running") {
+        void ctx.suspend().catch(() => {});
+      }
+    }, ms + 120);
+    _toneCloseTimer = setTimeout(() => {
+      if (_toneCtx === ctx) {
+        closeToneCtx();
+      }
+    }, TONE_IDLE_CLOSE_MS);
   } catch {}
 }
 
@@ -309,6 +350,7 @@ export default function AppPage(): React.JSX.Element {
   // to settle — otherwise a restore that lands before the duck applies is a
   // no-op and leaves the system volume stuck low.
   const duckingPromiseRef = useRef<Promise<unknown> | undefined>(undefined);
+  const serverHealthPromiseRef = useRef<Promise<boolean> | null>(null);
   const barModeRef = useRef<BarMode | null>(null);
   const scanIndexRef = useRef(0);
   const scanTickRef = useRef(0);
@@ -554,6 +596,7 @@ export default function AppPage(): React.JSX.Element {
   const restFallbackTranscribe = useCallback(
     (errorMsg: string): Promise<TranscribeResult> | null => {
       const wavBlob = streamerRef.current?.getWavBlob() ?? null;
+      streamerRef.current?.releaseAudioBuffer();
       if (!wavBlob) return null;
       const headers: Record<string, string> = {
         "Content-Type": "audio/wav",
@@ -607,96 +650,129 @@ export default function AppPage(): React.JSX.Element {
     [],
   );
 
-  // ---- Streamer (lazy singleton, only created when streaming is enabled) ----
+  // ---- Streamer (lazy singleton, connects on-demand when session transport starts) ----
   // biome-ignore lint/correctness/useExhaustiveDependencies: singleton
   const getStreamer = useCallback((): Streamer => {
     if (!streamerRef.current) {
-      streamerRef.current = new Streamer(getApiBase(), getServerToken(), {
-        onConfig: (config) => {
-          // Only update support for *future* sessions. The per-session decision
-          // (recordingSessionUsesTransportRef) is latched once in startRecording
-          // and must never be mutated mid-session: a config arriving after the
-          // first recording has already committed to the batch path would flip
-          // commit to the streaming path, which captured no audio → "No audio
-          // captured". This is the first-dictation-after-restart failure.
-          supportsSessionTransportRef.current = config.sessionTransport;
-          if (config.providerCategory) {
-            providerCategoryRef.current = config.providerCategory;
-          }
-        },
-        onReady: () => {},
-        onPartial: () => {},
-        onFinal: (text) => {
-          const resolver = streamResolverRef.current;
-          if (!resolver) return;
-          streamResolverRef.current = null;
-          // A short clip can stream to a live provider that finalizes before it
-          // has recognized any words (cold Soniox/Freestyle Cloud session), so
-          // the streaming final comes back empty even though audio was captured.
-          // Salvage via the batch REST path with the recorded WAV the streamer
-          // still has buffered — the same clip transcribes fine one-shot. If no
-          // WAV exists (genuine silence) the empty result stands.
-          if (!text.trim()) {
-            const fallback = restFallbackTranscribe("");
-            if (fallback) {
-              void fallback.then(resolver);
+      streamerRef.current = new Streamer(
+        getApiBase(),
+        getServerToken(),
+        {
+          onConfig: (config) => {
+            // Only update support for *future* sessions. The per-session decision
+            // (recordingSessionUsesTransportRef) is latched once in startRecording
+            // and must never be mutated mid-session: a config arriving after the
+            // first recording has already committed to the batch path would flip
+            // commit to the streaming path, which captured no audio → "No audio
+            // captured". This is the first-dictation-after-restart failure.
+            supportsSessionTransportRef.current = config.sessionTransport;
+            if (config.providerCategory) {
+              providerCategoryRef.current = config.providerCategory;
+            }
+          },
+          onReady: () => {},
+          onPartial: () => {},
+          onFinal: (text) => {
+            const resolver = streamResolverRef.current;
+            if (!resolver) {
+              streamerRef.current?.releaseAudioBuffer();
               return;
             }
-          }
-          resolver({ raw: text, cleaned: text });
-        },
-        onCleaned: () => {},
-        onError: (msg, code) => {
-          const resolver = streamResolverRef.current;
-          // Cloud auth expiry and usage limits are terminal — don't fall back
-          // to REST (it would just re-hit the same cloud error). Surface them
-          // directly, or flag the pending result so the drain loop does.
-          if (code === "cloud_auth_required") {
             streamResolverRef.current = null;
-            if (resolver) {
-              resolver({ raw: "", cleaned: "", cloudAuthRequired: true });
-            } else if (pillActiveRef.current) {
-              hidePill();
-              void window.api.cloudPromptSignIn();
+            // A short clip can stream to a live provider that finalizes before it
+            // has recognized any words (cold Soniox/Freestyle Cloud session), so
+            // the streaming final comes back empty even though audio was captured.
+            // Salvage via the batch REST path with the recorded WAV the streamer
+            // still has buffered — the same clip transcribes fine one-shot. If no
+            // WAV exists (genuine silence) the empty result stands.
+            if (!text.trim()) {
+              const fallback = restFallbackTranscribe("");
+              if (fallback) {
+                void fallback.then(resolver);
+                return;
+              }
             }
-            return;
-          }
-          if (code === "usage_exceeded") {
-            streamResolverRef.current = null;
-            if (resolver) {
-              resolver({ raw: "", cleaned: "", usageExceeded: true });
-            } else if (pillActiveRef.current) {
-              hidePill();
-              void window.api.cloudPromptUpgrade();
-            }
-            return;
-          }
-          if (resolver) {
-            streamResolverRef.current = null;
-            const fallback = restFallbackTranscribe(msg);
-            if (fallback) {
-              void fallback.then(resolver);
+            streamerRef.current?.releaseAudioBuffer();
+            resolver({ raw: text, cleaned: text });
+          },
+          onCleaned: () => {},
+          onError: (msg, code) => {
+            const resolver = streamResolverRef.current;
+            // Cloud auth expiry and usage limits are terminal — don't fall back
+            // to REST (it would just re-hit the same cloud error). Surface them
+            // directly, or flag the pending result so the drain loop does.
+            if (code === "cloud_auth_required") {
+              streamResolverRef.current = null;
+              streamerRef.current?.releaseAudioBuffer();
+              if (resolver) {
+                resolver({ raw: "", cleaned: "", cloudAuthRequired: true });
+              } else if (pillActiveRef.current) {
+                hidePill();
+                void window.api.cloudPromptSignIn();
+              }
               return;
             }
-            resolver({
-              raw: "",
-              cleaned: "",
-              error: isIgnorableError(msg) ? undefined : msg,
-            });
-            return;
-          }
-          if (!supportsSessionTransportRef.current) return;
-          if (!pillActiveRef.current) return;
-          if (wantsMicRef.current) return;
-          hidePill();
-          if (msg && !isIgnorableError(msg)) {
-            window.api.showErrorDialog("Transcription Failed", msg);
-          }
+            if (code === "usage_exceeded") {
+              streamResolverRef.current = null;
+              streamerRef.current?.releaseAudioBuffer();
+              if (resolver) {
+                resolver({ raw: "", cleaned: "", usageExceeded: true });
+              } else if (pillActiveRef.current) {
+                hidePill();
+                void window.api.cloudPromptUpgrade();
+              }
+              return;
+            }
+            if (resolver) {
+              streamResolverRef.current = null;
+              const fallback = restFallbackTranscribe(msg);
+              if (fallback) {
+                void fallback.then(resolver);
+                return;
+              }
+              streamerRef.current?.releaseAudioBuffer();
+              resolver({
+                raw: "",
+                cleaned: "",
+                error: isIgnorableError(msg) ? undefined : msg,
+              });
+              return;
+            }
+            streamerRef.current?.releaseAudioBuffer();
+            if (!supportsSessionTransportRef.current) return;
+            if (!pillActiveRef.current) return;
+            if (wantsMicRef.current) return;
+            hidePill();
+            if (msg && !isIgnorableError(msg)) {
+              window.api.showErrorDialog("Transcription Failed", msg);
+            }
+          },
         },
-      });
+        { lazy: true },
+      );
     }
     return streamerRef.current;
   }, []);
+
+  const refreshTransportConfig = useCallback(async () => {
+    try {
+      const res = await getClient().api.transcribe.transport.$get(
+        {},
+        { init: { signal: AbortSignal.timeout(3000) } },
+      );
+      if (res.ok) {
+        const data = await res.json();
+        supportsSessionTransportRef.current = Boolean(data.sessionTransport);
+        if (data.providerCategory) {
+          providerCategoryRef.current = data.providerCategory;
+        }
+        return;
+      }
+    } catch {
+      // Fall back to WS config probe if talking to an older remote server.
+    }
+    getStreamer().probeConfig();
+  }, [getStreamer]);
 
   // ---- Wave ribbon animation loop ----
   const applyBarsToSvg = useCallback(() => {
@@ -868,6 +944,11 @@ export default function AppPage(): React.JSX.Element {
     audioSourceRef.current = null;
     analyserNodeRef.current = null;
     freqDataRef.current = null;
+    const ctx = analyserCtxRef.current;
+    analyserCtxRef.current = null;
+    if (ctx && ctx.state !== "closed") {
+      void ctx.close().catch(() => {});
+    }
     barsRef.current = new Array(BARS).fill(0);
     volumeRef.current = 0;
   }, []);
@@ -887,6 +968,9 @@ export default function AppPage(): React.JSX.Element {
     recordingActiveRef.current = false;
     streamResolverRef.current = null;
     pendingReRecordRef.current = false;
+    serverHealthPromiseRef.current = null;
+    streamerRef.current?.releaseAudioBuffer();
+    streamerRef.current?.markSessionComplete();
     stopVisualization();
     window.api.hidePill();
   }, [stopVisualization, setPillState]);
@@ -927,6 +1011,18 @@ export default function AppPage(): React.JSX.Element {
       pendingCommitRef.current = false;
       startTimeRef.current = Date.now();
 
+      // Verify/refresh server URL + health concurrently while the user is
+      // speaking so batch commit doesn't wait on extra IPC + /api/health calls
+      // after hotkey release.
+      serverHealthPromiseRef.current = refreshApiBase().catch(() => false);
+
+      // Connect the WebSocket concurrently with getUserMedia() only when the
+      // active voice model uses session transport (never keep idle sockets
+      // open in the background).
+      if (supportsSessionTransportRef.current && !isMagicEditRef.current) {
+        getStreamer().ensureConnected();
+      }
+
       // Warm the pipeline while the user is speaking so submission doesn't pay
       // startup latency: the local ASR server (whisper/mlx) model load and the
       // cloud cleanup LLM connection (e.g. Groq TLS handshake). Fire-and-forget:
@@ -940,10 +1036,11 @@ export default function AppPage(): React.JSX.Element {
       }
 
       appContextRef.current = null;
-      // Streaming is always active — prime the streamer's context.
-      try {
-        getStreamer().setContext(null);
-      } catch {}
+      if (supportsSessionTransportRef.current) {
+        try {
+          getStreamer().setContext(null);
+        } catch {}
+      }
 
       void refreshNeedsAppContextForCleanup().then((needsAppContext) => {
         if (!needsAppContext || !wantsMicRef.current) return;
@@ -952,16 +1049,20 @@ export default function AppPage(): React.JSX.Element {
           .then((app) => {
             if (!wantsMicRef.current) return;
             appContextRef.current = app;
-            try {
-              getStreamer().setContext(app);
-            } catch {}
+            if (supportsSessionTransportRef.current) {
+              try {
+                getStreamer().setContext(app);
+              } catch {}
+            }
           })
           .catch(() => {
             if (!wantsMicRef.current) return;
             appContextRef.current = null;
-            try {
-              getStreamer().setContext(null);
-            } catch {}
+            if (supportsSessionTransportRef.current) {
+              try {
+                getStreamer().setContext(null);
+              } catch {}
+            }
           });
       });
 
@@ -1007,9 +1108,14 @@ export default function AppPage(): React.JSX.Element {
         recordingActiveRef.current = true;
 
         startListening(stream);
-        try {
-          await getStreamer().startCapture(stream);
-        } catch {}
+        if (
+          recordingSessionUsesTransportRef.current &&
+          !isMagicEditRef.current
+        ) {
+          try {
+            await getStreamer().startCapture(stream);
+          } catch {}
+        }
 
         if (pendingCommitRef.current) {
           pendingCommitRef.current = false;
@@ -1229,7 +1335,11 @@ export default function AppPage(): React.JSX.Element {
       headers["x-app-context"] = encodeAppContext(appContextRef.current);
     if (isSubsequent) headers["x-skip-post-process"] = "true";
 
-    const serverOk = await refreshApiBase();
+    const preflightOk = serverHealthPromiseRef.current
+      ? await serverHealthPromiseRef.current
+      : false;
+    serverHealthPromiseRef.current = null;
+    const serverOk = preflightOk || (await refreshApiBase());
     if (!serverOk) {
       hidePill();
       window.api.showErrorDialog(
@@ -1380,11 +1490,9 @@ export default function AppPage(): React.JSX.Element {
       })
       .catch(() => {});
 
-    // Streaming is always active. Eagerly create the Streamer so the WebSocket
-    // connects and the onConfig callback (which sets supportsSessionTransportRef)
-    // fires before the first recording. Session-transport support is negotiated
-    // per provider — non-streaming providers fall back to the batch path.
-    getStreamer();
+    // Fetch initial transport config over lightweight HTTP without holding an
+    // idle `/stream` WebSocket (and upstream cloud sockets) open at boot.
+    void refreshTransportConfig();
     window.api
       ?.getPillPosition()
       .then(applyPillPosition)
@@ -1406,16 +1514,18 @@ export default function AppPage(): React.JSX.Element {
         _audioPlaybackMode = normalizeAudioPlaybackMode(mode);
       },
     );
+    const removeModelsChanged = window.api?.onModelsChanged?.(() => {
+      void refreshTransportConfig();
+    });
     // The server target (URL/token) changed in Settings. Re-point this window's
     // API client and tear down the streamer so its next connection uses the new
-    // server — no app restart needed. A fresh streamer is created immediately so
-    // session-transport support is renegotiated before the next recording.
+    // server — no app restart needed. Transport config is re-probed lazily.
     const removeServerChanged = window.api?.onServerChanged(() => {
       void refreshApiBase().finally(() => {
         streamerRef.current?.destroy();
         streamerRef.current = null;
         supportsSessionTransportRef.current = false;
-        getStreamer();
+        void refreshTransportConfig();
       });
     });
     return () => {
@@ -1423,9 +1533,10 @@ export default function AppPage(): React.JSX.Element {
       removeOutputMode?.();
       removeAudioDucking?.();
       removeAudioPlaybackMode?.();
+      removeModelsChanged?.();
       removeServerChanged?.();
     };
-  }, [applyPillPosition, getStreamer]);
+  }, [applyPillPosition, refreshTransportConfig]);
 
   // ---- Hotkey handlers ----
   useEffect(() => {
@@ -1515,6 +1626,7 @@ export default function AppPage(): React.JSX.Element {
           recorderRef.current.destroy();
           streamerRef.current?.destroy();
           streamerRef.current = null;
+          closeToneCtx();
         }
       }, 0);
     };
@@ -1588,14 +1700,22 @@ export default function AppPage(): React.JSX.Element {
         }}
       >
         <div
-          className="group inline-flex items-center justify-center"
+          className="inline-flex items-center justify-center"
           style={{
             ...pillInnerStyle,
+            ...(state === "idle"
+              ? {
+                  backdropFilter: "none",
+                  boxShadow: "none",
+                }
+              : {}),
             ...(isMagicEdit
               ? {
                   borderColor: "rgba(217, 119, 87, 0.85)",
                   boxShadow:
-                    "0 8px 28px -2px rgba(217, 119, 87, 0.65), 0 0 20px 2px rgba(217, 119, 87, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.3)",
+                    state === "idle"
+                      ? "none"
+                      : "0 8px 28px -2px rgba(217, 119, 87, 0.65), 0 0 20px 2px rgba(217, 119, 87, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.3)",
                 }
               : {}),
           }}
@@ -1649,10 +1769,25 @@ export default function AppPage(): React.JSX.Element {
           ) : (
             <>
               {isMagicEdit && (
-                <Sparkles
-                  className="size-3.5 text-[#D97757] mr-1.5 animate-pulse shrink-0 drop-shadow-[0_0_8px_rgba(217,119,87,0.7)]"
+                <svg
+                  className="pill-sparkles"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
                   style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
-                />
+                  aria-hidden="true"
+                >
+                  <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+                  <path d="M20 3v4" />
+                  <path d="M22 5h-4" />
+                  <path d="M4 17v2" />
+                  <path d="M5 18H3" />
+                </svg>
               )}
               {renderBars(barsSvgRef)}
             </>

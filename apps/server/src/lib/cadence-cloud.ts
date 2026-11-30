@@ -5,8 +5,6 @@ import type {
   CleanupPersonalTone,
   CleanupWorkTone,
 } from "@cadence-voice/validations";
-import { createAuthClient } from "better-auth/client";
-import { deviceAuthorizationClient } from "better-auth/client/plugins";
 import type { CloudUser } from "./sessions.js";
 import { CLOUD_TRANSCRIBE_TIMEOUT_MS } from "./streaming/types.js";
 import type { CloudVocabularyBias } from "./vocabulary.js";
@@ -244,7 +242,12 @@ export function cadenceCloudStreamWsUrl(): string {
 }
 export const freestyleCloudStreamWsUrl = cadenceCloudStreamWsUrl;
 
-function createCloudAuthClient() {
+async function createCloudAuthClient() {
+  const [{ createAuthClient }, { deviceAuthorizationClient }] =
+    await Promise.all([
+      import("better-auth/client"),
+      import("better-auth/client/plugins"),
+    ]);
   return createAuthClient({
     baseURL: `${freestyleCloudUrl()}/auth`,
     disableDefaultFetchPlugins: true,
@@ -254,7 +257,8 @@ function createCloudAuthClient() {
 
 export async function requestDeviceCode(): Promise<DeviceCodeResult> {
   try {
-    const { data, error } = await createCloudAuthClient().device.code({
+    const client = await createCloudAuthClient();
+    const { data, error } = await client.device.code({
       client_id: CLIENT_ID,
       fetchOptions: {
         signal: AbortSignal.timeout(5000),
@@ -282,7 +286,8 @@ export async function requestDeviceCode(): Promise<DeviceCodeResult> {
 export async function pollDeviceToken(
   deviceCode: string,
 ): Promise<DeviceTokenResult> {
-  const { data, error } = await createCloudAuthClient().device.token({
+  const client = await createCloudAuthClient();
+  const { data, error } = await client.device.token({
     grant_type: DEVICE_GRANT,
     device_code: deviceCode,
     client_id: CLIENT_ID,
@@ -307,7 +312,8 @@ export async function pollDeviceToken(
 }
 
 export async function fetchCloudUser(token: string): Promise<CloudUser> {
-  const { data, error } = await createCloudAuthClient().getSession({
+  const client = await createCloudAuthClient();
+  const { data, error } = await client.getSession({
     fetchOptions: {
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(10_000),

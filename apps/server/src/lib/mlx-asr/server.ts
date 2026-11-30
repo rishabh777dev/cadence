@@ -23,7 +23,7 @@ import {
 const log = createAppLogger("mlx-asr");
 const START_TIMEOUT_MS = 120_000;
 const TRANSCRIBE_TIMEOUT_MS = 300_000;
-const DEFAULT_KEEP_ALIVE_MINUTES = 10;
+const DEFAULT_KEEP_ALIVE_MINUTES = 3;
 const MAX_KEEP_ALIVE_MINUTES = 10;
 // Sentinel keep-alive value meaning "never unload" — the model stays resident
 // until the app quits. Stored as -1 in the settings table.

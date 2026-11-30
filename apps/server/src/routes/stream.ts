@@ -7,6 +7,11 @@ import {
   FreestyleCloudAuthError,
   FreestyleCloudUsageError,
 } from "../lib/cadence-cloud.js";
+import { getDb } from "../lib/db.js";
+import {
+  matchStandaloneDictionaryShortcut,
+  recordDictionaryUsage,
+} from "../lib/dictionary-replacements.js";
 import { getRewritePromptContext } from "../lib/editor/rewrite-context.js";
 import { saveProcessedHistory, saveRawHistory } from "../lib/history-store.js";
 import { getLanguageSetting } from "../lib/language.js";
@@ -168,7 +173,10 @@ const stream = new Hono().get(
         return;
       notifiedReadyToken = token;
       flushPendingAudio();
-      if (voiceDefaults?.provider === "soniox") {
+      if (
+        voiceDefaults?.provider &&
+        voiceDefaults.provider !== FREESTYLE_CLOUD_PROVIDER_ID
+      ) {
         prewarmPostProcess();
       }
       safeSend(ws, { type: "session.ready", model });
@@ -427,15 +435,39 @@ const stream = new Hono().get(
               }
               // When the cloud handled post-processing there is no separable raw
               // transcript, so we neither emit Transcribed nor run
-              // afterTranscribe. The dictionary + afterCleanup hook are
-              // local-only, so still apply them here in both cases.
+              // afterTranscribe. Prioritize standalone dictionary shortcut
+              // matches across raw/cleaned text so URLs/snippets land verbatim
+              // without LLM rephrases or spurious trailing periods.
+              const standaloneShortcut =
+                (cloudHandledPostProcess && upstreamRaw
+                  ? matchStandaloneDictionaryShortcut(upstreamRaw, getDb(), {
+                      incrementUsage: false,
+                    })
+                  : null) ??
+                matchStandaloneDictionaryShortcut(text, getDb(), {
+                  incrementUsage: false,
+                });
 
-              const rewritten = await applyFinalRewrites(
-                text,
-                effectiveAppContext(),
-                cloudText,
-                api,
-              );
+              let rewritten: string;
+              if (standaloneShortcut) {
+                recordDictionaryUsage(getDb(), [standaloneShortcut.id]);
+                rewritten = await applyFinalRewrites(
+                  standaloneShortcut.value,
+                  effectiveAppContext(),
+                  cloudHandledPostProcess
+                    ? upstreamRaw || cloudText
+                    : cloudText,
+                  api,
+                  { skipDictionary: true },
+                );
+              } else {
+                rewritten = await applyFinalRewrites(
+                  text,
+                  effectiveAppContext(),
+                  cloudText,
+                  api,
+                );
+              }
               // An afterCleanup plugin may consume/abort here (the cloud path
               // still runs that local hook); blank the delivered text so a
               // suppressed dictation isn't pasted, and skip telemetry/history

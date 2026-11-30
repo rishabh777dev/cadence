@@ -1,6 +1,5 @@
 ﻿import { configureModelSchema } from "@cadence-voice/validations";
 import { zValidator } from "@hono/zod-validator";
-import { generateText } from "ai";
 import { Hono } from "hono";
 import {
   FREESTYLE_CLOUD_CLEANUP_MODEL_ID,
@@ -559,7 +558,10 @@ const models = new Hono()
       }
 
       // LLM probe test
-      const chatModel = await createChatModel(provider, modelId);
+      const [{ generateText }, chatModel] = await Promise.all([
+        import("ai"),
+        createChatModel(provider, modelId),
+      ]);
       const response = await generateText({
         model: chatModel,
         prompt: "Say: OK",

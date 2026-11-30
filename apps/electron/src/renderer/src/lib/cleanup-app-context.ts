@@ -1,12 +1,12 @@
-﻿import {
-  areAllCleanupTonesOff,
-  parseCleanupEmailTone,
-  parseCleanupOverallTone,
-  parseCleanupPersonalTone,
-  parseCleanupWorkTone,
-} from "@cadence-voice/validations";
-import { SETTINGS_KEYS } from "../../../shared/settings-keys";
+﻿import { SETTINGS_KEYS } from "../../../shared/settings-keys";
 import { getClient } from "./api";
+
+// Mirror active tone options from packages/validations/src/cleanup-tones.ts without
+// importing the full validations barrel + Zod into the always-resident pill bundle.
+const ACTIVE_PERSONAL_TONES = new Set(["polished", "casual", "very_casual"]);
+const ACTIVE_WORK_TONES = new Set(["direct", "friendly", "formal"]);
+const ACTIVE_EMAIL_TONES = new Set(["casual", "warm", "formal"]);
+const ACTIVE_OVERALL_TONES = new Set(["casual", "neutral", "professional"]);
 
 let cachedNeedsAppContext: boolean | null = null;
 
@@ -23,16 +23,15 @@ export function applyNeedsAppContextForCleanup(
     return false;
   }
 
-  cachedNeedsAppContext = !areAllCleanupTonesOff({
-    personalTone: parseCleanupPersonalTone(
-      settings[SETTINGS_KEYS.cleanupPersonalTone],
-    ),
-    workTone: parseCleanupWorkTone(settings[SETTINGS_KEYS.cleanupWorkTone]),
-    emailTone: parseCleanupEmailTone(settings[SETTINGS_KEYS.cleanupEmailTone]),
-    overallTone: parseCleanupOverallTone(
-      settings[SETTINGS_KEYS.cleanupOverallTone],
-    ),
-  });
+  const hasActiveTone =
+    ACTIVE_PERSONAL_TONES.has(
+      settings[SETTINGS_KEYS.cleanupPersonalTone] ?? "",
+    ) ||
+    ACTIVE_WORK_TONES.has(settings[SETTINGS_KEYS.cleanupWorkTone] ?? "") ||
+    ACTIVE_EMAIL_TONES.has(settings[SETTINGS_KEYS.cleanupEmailTone] ?? "") ||
+    ACTIVE_OVERALL_TONES.has(settings[SETTINGS_KEYS.cleanupOverallTone] ?? "");
+
+  cachedNeedsAppContext = hasActiveTone;
   return cachedNeedsAppContext;
 }
 

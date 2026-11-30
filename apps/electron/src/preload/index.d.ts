@@ -31,6 +31,7 @@ declare global {
       getServerToken: () => Promise<string>;
       setServerToken: (token: string) => Promise<string>;
       onServerChanged: (callback: () => void) => () => void;
+      onModelsChanged: (callback: () => void) => () => void;
       openLogsFolder: () => Promise<boolean>;
       openExternal: (url: string) => Promise<boolean>;
       cloudPromptSignIn: () => Promise<boolean>;
