@@ -62,7 +62,9 @@ export function DownloadSection() {
         size: release.downloads?.macZip?.size || "171.7 MB",
         description:
           "Portable standalone zip for Apple Silicon (M1/M2/M3/M4) without installer.",
-        filename: `Cadence-${release.version}-arm64.zip`,
+        filename:
+          release.downloads?.macZip?.filename ||
+          `Cadence-${release.version}-arm64.zip`,
         url: "/api/download?platform=mac&format=zip",
         checksum:
           "077a6020ddc6816536746253e2d4c382467b14aa66ccc97363d939716256c94f",
@@ -76,7 +78,9 @@ export function DownloadSection() {
         size: release.downloads?.windows?.size || "143.9 MB",
         description:
           "Official NSIS installer with automatic background tray service and instant hotkeys.",
-        filename: `Cadence-${release.version}-setup.exe`,
+        filename:
+          release.downloads?.windows?.filename ||
+          `Cadence-${release.version}-setup.exe`,
         url: "/api/download?platform=windows",
         checksum:
           "afca1d3fd5d208786619869bd91a74a72100ffde60758f18fdccdeb7a96c0ab1",
@@ -102,7 +106,9 @@ export function DownloadSection() {
         size: release.downloads?.linuxAppImage?.size || "187.3 MB",
         description:
           "Self-contained executable for Ubuntu, Fedora, Arch, and all major distributions.",
-        filename: `Cadence-${release.version}.AppImage`,
+        filename:
+          release.downloads?.linuxAppImage?.filename ||
+          `Cadence-${release.version}.AppImage`,
         url: "/api/download?platform=linux&format=appimage",
         checksum:
           "317f7c489f96b9213d0dc489486e76a4db74c6d7f3a214d17286de94c0b94d25",
@@ -114,7 +120,9 @@ export function DownloadSection() {
         size: release.downloads?.linuxDeb?.size || "133.1 MB",
         description:
           "Native deb package with desktop shortcut, tray integration, and system services.",
-        filename: `Cadence-${release.version}.deb`,
+        filename:
+          release.downloads?.linuxDeb?.filename ||
+          `Cadence-${release.version}.deb`,
         url: "/api/download?platform=linux&format=deb",
         checksum:
           "15e305c5673a2b6b4796cbe480eb09b25b4b641b4bc3dc8bcb59b718cb12d6c2",
@@ -135,11 +143,17 @@ export function DownloadSection() {
       {
         name: "Cadence Mobile for Android",
         badge: "Direct APK (.apk)",
-        version: release.tag,
+        version: release.downloads?.androidApk?.filename.match(
+          /Cadence-(\d+\.\d+\.\d+)/i,
+        )?.[1]
+          ? `v${release.downloads.androidApk.filename.match(/Cadence-(\d+\.\d+\.\d+)/i)?.[1]}`
+          : release.tag,
         size: release.downloads?.androidApk?.size || "110.6 MB",
         description:
           "Native Android companion keyboard and audio transcriber with Whisper on-device.",
-        filename: `Cadence-${release.version}.apk`,
+        filename:
+          release.downloads?.androidApk?.filename ||
+          `Cadence-${release.version}.apk`,
         url: "/api/download?platform=android",
         checksum:
           "f1c2e5266f32d769a318dea2d8359be410df1ee4dd08ec0f330e2be11444709d",
