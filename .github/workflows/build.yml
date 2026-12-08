@@ -27,9 +27,12 @@ jobs:
       - name: Build server (generates type declarations)
         run: pnpm turbo build --filter=@cadence-voice/server
 
-      - name: Typecheck electron (web)
+      - name: Typecheck electron (node & web)
         working-directory: apps/electron
-        run: pnpm run typecheck:web
+        run: pnpm run typecheck
+
+      - name: Typecheck website
+        run: pnpm --filter @cadence-voice/site exec tsc --noEmit
 
   test-server:
     name: Test (Server API)
@@ -51,6 +54,30 @@ jobs:
 
       - name: Run server tests
         run: pnpm --filter @cadence-voice/server run test
+
+  test-desktop-and-packages:
+    name: Test (Electron & Packages)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "pnpm"
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build workspace libraries
+        run: pnpm turbo build --filter=@cadence-voice/stt --filter=cadence-voice --filter=@cadence-voice/utils --filter=@cadence-voice/validations
+
+      - name: Run package & electron tests
+        run: |
+          pnpm --filter @cadence-voice/stt run test
+          pnpm --filter cadence-voice run test
+          pnpm --filter @cadence-voice/electron run test
 
   build-plugins:
     name: Build plugins

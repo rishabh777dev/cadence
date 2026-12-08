@@ -548,7 +548,7 @@ const stream = new Hono().get(
                 {
                   providerId: voiceDefaults!.provider,
                   modelId: voiceDefaults!.model_id,
-                  appContext: parseAppContext(effectiveAppContext()),
+                  appContext: parseAppContext(appContext),
                 },
                 { text: rawText },
                 api,

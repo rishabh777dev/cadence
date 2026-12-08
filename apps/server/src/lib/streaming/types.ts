@@ -1,5 +1,6 @@
 ﻿import type {
   CleanupAppAssignment,
+  CleanupDeveloperTone,
   CleanupEmailTone,
   CleanupOverallTone,
   CleanupPersonalTone,
@@ -72,6 +73,10 @@ export interface StreamCleanupPreferences {
   workTone?: CleanupWorkTone;
   /** Preferred tone when the destination looks like email. */
   emailTone?: CleanupEmailTone;
+  /** Preferred tone when the destination reads like a developer tool/editor. */
+  developerTone?: CleanupDeveloperTone;
+  /** Developer stack tags to boost code terminology recognition. */
+  developerTags?: string[];
   /** Preferred tone for destinations that do not match a specific category. */
   overallTone?: CleanupOverallTone;
   /** Per-app/site destination overrides that steer server-side tone routing. */

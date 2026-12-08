@@ -243,9 +243,10 @@ async function resample(
   fromRate: number,
   toRate: number,
 ): Promise<Float32Array> {
-  if (fromRate === toRate) return data;
+  if (data.length === 0 || fromRate === toRate) return data;
   const ratio = toRate / fromRate;
   const outLen = Math.round(data.length * ratio);
+  if (outLen <= 0) return new Float32Array(0);
   const offline = new OfflineAudioContext(1, outLen, toRate);
   const src = offline.createBuffer(1, data.length, fromRate);
   src.getChannelData(0).set(data);

@@ -1,4 +1,11 @@
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { getDb } from "../db.js";
@@ -90,16 +97,35 @@ function hfRepoCacheDir(hfId: string): string {
   return join(hfCacheRoot(), `models--${hfId.replaceAll("/", "--")}`);
 }
 
+const INCOMPLETE_MARKER = ".cadence-incomplete";
+
+function incompleteMarkerPath(hfId: string): string {
+  return join(hfRepoCacheDir(hfId), INCOMPLETE_MARKER);
+}
+
 function hasSnapshotFiles(snapshotDir: string): boolean {
   try {
-    return readdirSync(snapshotDir).length > 0;
+    const entries = readdirSync(snapshotDir);
+    if (entries.length === 0) return false;
+    // Partial/aborted downloads often lack weights or config files
+    return entries.some(
+      (name) =>
+        name.endsWith(".safetensors") ||
+        name.endsWith(".npz") ||
+        name.endsWith(".bin") ||
+        name === "config.json",
+    );
   } catch {
     return false;
   }
 }
 
 export function isMlxModelDownloaded(model: MlxAsrModelDef): boolean {
-  const snapshotsDir = join(hfRepoCacheDir(model.hfId), "snapshots");
+  const repoDir = hfRepoCacheDir(model.hfId);
+  if (existsSync(join(repoDir, INCOMPLETE_MARKER))) {
+    return false;
+  }
+  const snapshotsDir = join(repoDir, "snapshots");
   if (!existsSync(snapshotsDir)) return false;
 
   try {
@@ -254,20 +280,24 @@ export async function downloadMlxModel(modelId: string): Promise<void> {
   active.lastUpdate = Date.now();
   active.lastBytes = 0;
 
-  const { listFiles, snapshotDownload } = await import("@huggingface/hub");
-  const repo = { type: "model", name: model.hfId } as const;
-
+  const marker = incompleteMarkerPath(model.hfId);
   try {
-    let total = 0;
-    for await (const entry of listFiles({ repo, recursive: true })) {
-      if (entry.type === "file") total += entry.size ?? 0;
+    mkdirSync(hfRepoCacheDir(model.hfId), { recursive: true });
+    writeFileSync(marker, String(Date.now()), "utf8");
+
+    const { listFiles, snapshotDownload } = await import("@huggingface/hub");
+    const repo = { type: "model", name: model.hfId } as const;
+
+    try {
+      let total = 0;
+      for await (const entry of listFiles({ repo, recursive: true })) {
+        if (entry.type === "file") total += entry.size ?? 0;
+      }
+      active.bytesTotal = total;
+    } catch {
+      active.bytesTotal = 0;
     }
-    active.bytesTotal = total;
-  } catch {
-    active.bytesTotal = 0;
-  }
 
-  try {
     // Fail fast if the model won't fit before streaming gigabytes from HF.
     if (active.bytesTotal > 0) {
       await assertEnoughDiskSpace(
@@ -281,6 +311,9 @@ export async function downloadMlxModel(modelId: string): Promise<void> {
       cacheDir: hfCacheRoot(),
       fetch: progressFetch(active, active.controller.signal),
     });
+    try {
+      if (existsSync(marker)) unlinkSync(marker);
+    } catch {}
     activeDownloads.delete(modelId);
   } catch (err) {
     if (active.controller.signal.aborted) {

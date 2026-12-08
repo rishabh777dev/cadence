@@ -6,6 +6,12 @@ import { getClient } from "./api";
 const ACTIVE_PERSONAL_TONES = new Set(["polished", "casual", "very_casual"]);
 const ACTIVE_WORK_TONES = new Set(["direct", "friendly", "formal"]);
 const ACTIVE_EMAIL_TONES = new Set(["casual", "warm", "formal"]);
+const ACTIVE_DEVELOPER_TONES = new Set([
+  "commits",
+  "docstrings",
+  "terminal",
+  "technical",
+]);
 const ACTIVE_OVERALL_TONES = new Set(["casual", "neutral", "professional"]);
 
 let cachedNeedsAppContext: boolean | null = null;
@@ -29,6 +35,9 @@ export function applyNeedsAppContextForCleanup(
     ) ||
     ACTIVE_WORK_TONES.has(settings[SETTINGS_KEYS.cleanupWorkTone] ?? "") ||
     ACTIVE_EMAIL_TONES.has(settings[SETTINGS_KEYS.cleanupEmailTone] ?? "") ||
+    ACTIVE_DEVELOPER_TONES.has(
+      settings[SETTINGS_KEYS.cleanupDeveloperTone] ?? "",
+    ) ||
     ACTIVE_OVERALL_TONES.has(settings[SETTINGS_KEYS.cleanupOverallTone] ?? "");
 
   cachedNeedsAppContext = hasActiveTone;

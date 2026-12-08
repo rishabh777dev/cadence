@@ -495,7 +495,7 @@ function getAppWindowPosition(): { x: number; y: number } {
         custom.x >= wa.x &&
         custom.x + APP_WIDTH <= wa.x + wa.width &&
         custom.y >= wa.y &&
-        custom.y <= wa.y + wa.height
+        custom.y + APP_HEIGHT <= wa.y + wa.height
       ) {
         return custom;
       }
@@ -1379,7 +1379,9 @@ function hidePill(): void {
   // state so the next press starts fresh — e.g. after ESC while still
   // holding the dictation key.
   hotkeyPressed = false;
+  magicEditPressed = false;
   clearHotkeyStuckWatchdog();
+  clearMagicEditStuckWatchdog();
   // Unregister Escape shortcut when pill is hidden
   try {
     globalShortcut.unregister("Escape");
@@ -1659,6 +1661,9 @@ async function factoryReset(): Promise<void> {
     const userData = app.getPath("userData");
     for (const f of [
       "settings.json",
+      "cadence.db",
+      "cadence.db-wal",
+      "cadence.db-shm",
       "freestyle.db",
       "freestyle.db-wal",
       "freestyle.db-shm",
@@ -2970,12 +2975,34 @@ function sendHotkeyUp(): void {
 
 const HOTKEY_STUCK_TIMEOUT_MS = 5 * 60 * 1000;
 let hotkeyStuckTimer: NodeJS.Timeout | null = null;
+let magicEditStuckTimer: NodeJS.Timeout | null = null;
 
 function clearHotkeyStuckWatchdog(): void {
   if (hotkeyStuckTimer) {
     clearTimeout(hotkeyStuckTimer);
     hotkeyStuckTimer = null;
   }
+}
+
+function clearMagicEditStuckWatchdog(): void {
+  if (magicEditStuckTimer) {
+    clearTimeout(magicEditStuckTimer);
+    magicEditStuckTimer = null;
+  }
+}
+
+function armMagicEditStuckWatchdog(): void {
+  clearMagicEditStuckWatchdog();
+  magicEditStuckTimer = setTimeout(() => {
+    magicEditStuckTimer = null;
+    if (!magicEditPressed) return;
+    hotkeyLog.warn(
+      "Magic Edit hotkey saw no key-up for 5 minutes; forcing release.",
+    );
+    magicEditPressed = false;
+    mainWindow?.webContents.send("magic-edit:up");
+    settingsWindow?.webContents.send("magic-edit:up");
+  }, HOTKEY_STUCK_TIMEOUT_MS);
 }
 
 function armHotkeyStuckWatchdog(): void {
@@ -3316,14 +3343,10 @@ async function registerMagicEditHotkey(hotkey?: string): Promise<void> {
         );
         // Clear the bad value from the database so it doesn't keep loading
         try {
-          await fetch(
-            `http://localhost:${serverPort}/api/settings/${SETTINGS_KEYS.magicEditHotkey}`,
-            {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ value: DEFAULT_MAGIC_EDIT_HOTKEY }),
-            },
-          );
+          await serverClient().api.settings[":key"].$put({
+            param: { key: SETTINGS_KEYS.magicEditHotkey },
+            json: { value: DEFAULT_MAGIC_EDIT_HOTKEY },
+          });
         } catch {}
       }
       normalized = DEFAULT_MAGIC_EDIT_HOTKEY;
@@ -3339,6 +3362,7 @@ async function registerMagicEditHotkey(hotkey?: string): Promise<void> {
       onKeyDown: () => {
         if (magicEditPressed) return;
         magicEditPressed = true;
+        armMagicEditStuckWatchdog();
         magicEditCapturePromise = (async () => {
           try {
             const { text: selectedText, restoreSnapshot } =
@@ -3358,6 +3382,7 @@ async function registerMagicEditHotkey(hotkey?: string): Promise<void> {
       onKeyUp: () => {
         if (!magicEditPressed) return;
         magicEditPressed = false;
+        clearMagicEditStuckWatchdog();
         if (magicEditCapturePromise) {
           void magicEditCapturePromise.then(() => {
             mainWindow?.webContents.send("magic-edit:up");

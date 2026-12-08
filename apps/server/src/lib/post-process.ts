@@ -419,6 +419,8 @@ export async function postProcess(
             personalTone,
             workTone,
             emailTone,
+            developerTone,
+            developerTags,
             overallTone,
             appAssignments: getCleanupAppAssignments(),
             ...(promptHook.system.length > 0

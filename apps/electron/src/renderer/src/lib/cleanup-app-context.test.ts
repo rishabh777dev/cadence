@@ -44,5 +44,15 @@ describe("applyNeedsAppContextForCleanup", () => {
         [SETTINGS_KEYS.cleanupOverallTone]: "professional",
       }),
     ).toBe(true);
+    expect(
+      applyNeedsAppContextForCleanup({
+        [SETTINGS_KEYS.llmCleanup]: "true",
+        [SETTINGS_KEYS.cleanupPersonalTone]: "off",
+        [SETTINGS_KEYS.cleanupWorkTone]: "off",
+        [SETTINGS_KEYS.cleanupEmailTone]: "off",
+        [SETTINGS_KEYS.cleanupOverallTone]: "off",
+        [SETTINGS_KEYS.cleanupDeveloperTone]: "commits",
+      }),
+    ).toBe(true);
   });
 });

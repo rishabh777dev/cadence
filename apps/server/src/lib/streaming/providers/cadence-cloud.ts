@@ -104,6 +104,10 @@ export class CadenceCloudTranscriptionProvider
             personalTone: cleanup.personalTone,
             workTone: cleanup.workTone,
             emailTone: cleanup.emailTone,
+            developerTone: cleanup.developerTone,
+            ...(cleanup.developerTags && cleanup.developerTags.length > 0
+              ? { developerTags: cleanup.developerTags }
+              : {}),
             overallTone: cleanup.overallTone,
             appAssignments: cleanup.appAssignments,
             ...(cleanup.systemFragments && cleanup.systemFragments.length > 0

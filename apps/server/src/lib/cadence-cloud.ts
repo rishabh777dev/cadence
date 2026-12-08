@@ -1,5 +1,6 @@
 import type {
   CleanupAppAssignment,
+  CleanupDeveloperTone,
   CleanupEmailTone,
   CleanupOverallTone,
   CleanupPersonalTone,
@@ -399,6 +400,8 @@ export interface CloudCleanupTones {
   personalTone?: CleanupPersonalTone;
   workTone?: CleanupWorkTone;
   emailTone?: CleanupEmailTone;
+  developerTone?: CleanupDeveloperTone;
+  developerTags?: string[];
   overallTone?: CleanupOverallTone;
   appAssignments?: CleanupAppAssignment[];
 }
@@ -422,6 +425,10 @@ function appendCleanupFormFields(
   if (prefs.personalTone) form.append("personalTone", prefs.personalTone);
   if (prefs.workTone) form.append("workTone", prefs.workTone);
   if (prefs.emailTone) form.append("emailTone", prefs.emailTone);
+  if (prefs.developerTone) form.append("developerTone", prefs.developerTone);
+  if (prefs.developerTags && prefs.developerTags.length > 0) {
+    form.append("developerTags", JSON.stringify(prefs.developerTags));
+  }
   if (prefs.overallTone) form.append("overallTone", prefs.overallTone);
   if (prefs.appAssignments && prefs.appAssignments.length > 0) {
     form.append("appAssignments", JSON.stringify(prefs.appAssignments));
@@ -503,6 +510,10 @@ export async function postProcessWithFreestyleCloud(
       personalTone: opts.personalTone,
       workTone: opts.workTone,
       emailTone: opts.emailTone,
+      developerTone: opts.developerTone,
+      ...(opts.developerTags && opts.developerTags.length > 0
+        ? { developerTags: opts.developerTags }
+        : {}),
       overallTone: opts.overallTone,
       appAssignments: opts.appAssignments,
       ...(opts.systemFragments && opts.systemFragments.length > 0

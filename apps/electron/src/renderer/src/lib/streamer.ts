@@ -147,7 +147,8 @@ export class Streamer {
       this.workletNode = new AudioWorkletNode(this.ctx, "pcm-processor");
     }
 
-    this.workletNode.port.onmessage = (e: MessageEvent) => {
+    this.workletNode!.port.postMessage({ type: "reset" });
+    this.workletNode!.port.onmessage = (e: MessageEvent) => {
       if (!this.capturing) return;
       const chunk = e.data as ArrayBuffer;
       this.sendAudio(chunk);
@@ -201,6 +202,10 @@ export class Streamer {
   getWavBlob(): Blob | null {
     if (this.pcmSampleCount === 0) return null;
     return encodeWavFromInt16(this.pcmChunks, this.pcmSampleCount, TARGET_RATE);
+  }
+
+  getAudioDurationMs(): number {
+    return Math.round((this.pcmSampleCount / TARGET_RATE) * 1000);
   }
 
   /** Free accumulated PCM chunks and pending frames immediately after delivery/fallback. */

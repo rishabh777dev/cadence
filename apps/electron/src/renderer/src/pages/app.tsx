@@ -36,6 +36,7 @@ type BarMode = "connecting" | "listening" | "speaking";
 
 let _soundEnabled = true;
 let _outputMode = "paste";
+let _micDeviceId: string | null = null;
 let _audioPlaybackMode: AudioPlaybackMode = "off";
 let _toneCtx: AudioContext | null = null;
 let _toneSuspendTimer: ReturnType<typeof setTimeout> | null = null;
@@ -321,6 +322,8 @@ export default function AppPage(): React.JSX.Element {
   const [pillSide, setPillSide] = useState<"center" | "right">("center");
 
   const supportsSessionTransportRef = useRef(false);
+  const transportConfigLoadedRef = useRef(false);
+  const transportConfigPromiseRef = useRef<Promise<void> | null>(null);
   const recordingSessionUsesTransportRef = useRef(false);
   const providerCategoryRef = useRef<string | null>(null);
 
@@ -666,6 +669,7 @@ export default function AppPage(): React.JSX.Element {
             // commit to the streaming path, which captured no audio → "No audio
             // captured". This is the first-dictation-after-restart failure.
             supportsSessionTransportRef.current = config.sessionTransport;
+            transportConfigLoadedRef.current = true;
             if (config.providerCategory) {
               providerCategoryRef.current = config.providerCategory;
             }
@@ -766,6 +770,7 @@ export default function AppPage(): React.JSX.Element {
         if (data.providerCategory) {
           providerCategoryRef.current = data.providerCategory;
         }
+        transportConfigLoadedRef.current = true;
         return;
       }
     } catch {
@@ -1085,13 +1090,27 @@ export default function AppPage(): React.JSX.Element {
           : undefined;
 
       try {
-        recordingSessionUsesTransportRef.current =
-          supportsSessionTransportRef.current;
+        if (
+          !transportConfigLoadedRef.current &&
+          transportConfigPromiseRef.current
+        ) {
+          await Promise.race([
+            transportConfigPromiseRef.current,
+            new Promise<void>((r) => setTimeout(r, 400)),
+          ]);
+        }
 
-        // Acquire stream directly
+        recordingSessionUsesTransportRef.current =
+          !isMagicEditRef.current && supportsSessionTransportRef.current;
+
+        if (recordingSessionUsesTransportRef.current) {
+          getStreamer().ensureConnected();
+        }
+
+        // Acquire stream using user's configured microphone (if set).
         const stream = recordingSessionUsesTransportRef.current
-          ? await recorderRef.current.acquireStream()
-          : await recorderRef.current.start();
+          ? await recorderRef.current.acquireStream(_micDeviceId)
+          : await recorderRef.current.start(_micDeviceId);
 
         if (!wantsMicRef.current) {
           recorderRef.current.cancel();
@@ -1104,6 +1123,9 @@ export default function AppPage(): React.JSX.Element {
           return;
         }
 
+        // Measure captured duration from actual mic start so slow cold
+        // getUserMedia initialization doesn't mask a brief tap.
+        startTimeRef.current = Date.now();
         setPillState("recording");
         recordingActiveRef.current = true;
 
@@ -1274,11 +1296,21 @@ export default function AppPage(): React.JSX.Element {
       recorderRef.current.cancel();
       recorderRef.current.releaseStream();
 
+      const streamAudioMs = streamerRef.current.getAudioDurationMs();
+      if (recordingDuration < 300 || streamAudioMs <= 0) {
+        streamerRef.current.cancel();
+        window.api?.sendRecordingCancelled();
+        resumeTranscribingOrHide();
+        return;
+      }
+
       setPendingCount((c) => c + 1);
+      const commitTimeoutMs =
+        providerCategoryRef.current === "local" ? 60_000 : 18_000;
       const transcribePromise = new Promise<TranscribeResult>((resolve) => {
         streamResolverRef.current = resolve;
-        // Server-side commit timeouts fire at 12s; if no final arrived by
-        // 15s the stream is dead — salvage via REST with the recorded WAV.
+        // Server-side commit timeouts fire at 8-12s (or up to 120s cold start
+        // on local MLX); salvage via REST with recorded WAV if the stream stalls.
         setTimeout(() => {
           if (streamResolverRef.current === resolve) {
             streamResolverRef.current = null;
@@ -1293,7 +1325,7 @@ export default function AppPage(): React.JSX.Element {
               });
             }
           }
-        }, 15_000);
+        }, commitTimeoutMs);
       });
       streamerRef.current.commit();
       queueRef.current.push({
@@ -1484,6 +1516,9 @@ export default function AppPage(): React.JSX.Element {
         const outputMode = settings[SETTINGS_KEYS.outputMode];
         if (outputMode) _outputMode = outputMode;
 
+        const micId = settings[SETTINGS_KEYS.micDeviceId]?.trim();
+        _micDeviceId = micId && micId !== "default" ? micId : null;
+
         // Warm the cleanup-context cache from the same snapshot instead of
         // firing a second GET /api/settings.
         applyNeedsAppContextForCleanup(settings);
@@ -1492,7 +1527,7 @@ export default function AppPage(): React.JSX.Element {
 
     // Fetch initial transport config over lightweight HTTP without holding an
     // idle `/stream` WebSocket (and upstream cloud sockets) open at boot.
-    void refreshTransportConfig();
+    transportConfigPromiseRef.current = refreshTransportConfig();
     window.api
       ?.getPillPosition()
       .then(applyPillPosition)
@@ -1515,7 +1550,17 @@ export default function AppPage(): React.JSX.Element {
       },
     );
     const removeModelsChanged = window.api?.onModelsChanged?.(() => {
-      void refreshTransportConfig();
+      transportConfigPromiseRef.current = refreshTransportConfig();
+      void getClient()
+        .api.settings.$get()
+        .then((r) => (r.ok ? r.json() : null))
+        .then((settings) => {
+          if (!settings) return;
+          const micId = settings[SETTINGS_KEYS.micDeviceId]?.trim();
+          _micDeviceId = micId && micId !== "default" ? micId : null;
+          applyNeedsAppContextForCleanup(settings);
+        })
+        .catch(() => {});
     });
     // The server target (URL/token) changed in Settings. Re-point this window's
     // API client and tear down the streamer so its next connection uses the new
@@ -1525,7 +1570,8 @@ export default function AppPage(): React.JSX.Element {
         streamerRef.current?.destroy();
         streamerRef.current = null;
         supportsSessionTransportRef.current = false;
-        void refreshTransportConfig();
+        transportConfigLoadedRef.current = false;
+        transportConfigPromiseRef.current = refreshTransportConfig();
       });
     });
     return () => {

@@ -125,11 +125,11 @@ const transcribeRoute = new Hono().post("/", async (c) => {
       )} contentType=${contentType.slice(0, 40)}`,
     );
 
-    const appContext = resolveAppContextForCleanup(
-      decodeAppContext(c.req.header("x-app-context")),
-    );
-    // Parse app name and resolve tone-routing destination once for analytics.
-    const parsedCtx = parseAppContext(appContext);
+    const rawAppContext = decodeAppContext(c.req.header("x-app-context"));
+    const appContext = resolveAppContextForCleanup(rawAppContext);
+    // Parse raw app name for plugin hooks and analytics even if cleanup tones
+    // are off; cleanup itself continues using `appContext`.
+    const parsedCtx = parseAppContext(rawAppContext);
     const { destination: routedDestination } = getRewritePromptContext(
       appContext,
       getCleanupAppAssignments(),

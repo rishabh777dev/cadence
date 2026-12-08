@@ -62,18 +62,29 @@ function isMacroMouseButton(key: string | null): boolean {
 }
 
 function modifierTokenToMacCategory(token: string): string | null {
-  if (token === "alt" || token === "option") {
+  if (
+    token === "alt" ||
+    token === "option" ||
+    token === "leftalt" ||
+    token === "rightalt" ||
+    token === "leftoption" ||
+    token === "rightoption"
+  ) {
     return "option";
   }
   if (
     token === "ctrl" ||
     token === "control" ||
+    token === "leftctrl" ||
+    token === "rightctrl" ||
+    token === "leftcontrol" ||
+    token === "rightcontrol" ||
     token === "commandorcontrol" ||
     token === "cmdorctrl"
   ) {
     return "control";
   }
-  if (token === "shift") {
+  if (token === "shift" || token === "leftshift" || token === "rightshift") {
     return "shift";
   }
   if (token === "fn" || token === "globe") {
@@ -83,7 +94,13 @@ function modifierTokenToMacCategory(token: string): string | null {
     token === "meta" ||
     token === "super" ||
     token === "command" ||
-    token === "cmd"
+    token === "cmd" ||
+    token === "leftcommand" ||
+    token === "rightcommand" ||
+    token === "leftcmd" ||
+    token === "rightcmd" ||
+    token === "leftmeta" ||
+    token === "rightmeta"
   ) {
     return "command";
   }

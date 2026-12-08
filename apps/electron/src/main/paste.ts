@@ -122,21 +122,74 @@ async function copyMac(): Promise<void> {
   );
 }
 
+async function isWindowsTerminalFocused(): Promise<boolean> {
+  const nativeBin = getNativeBinaryPath("windows-frontmost-app");
+  if (!nativeBin) return false;
+  try {
+    const { code, stdout } = await execFileWithOutput(nativeBin, [], 400);
+    if (code !== 0 || !stdout.trim()) return false;
+    const parsed = JSON.parse(stdout) as { app?: string; windowTitle?: string };
+    const appLower = (parsed.app ?? "").trim().toLowerCase();
+    const titleLower = (parsed.windowTitle ?? "").trim().toLowerCase();
+    if (
+      appLower === "windowsterminal" ||
+      appLower === "wt" ||
+      appLower === "alacritty" ||
+      appLower === "wezterm-gui" ||
+      appLower === "kitty" ||
+      appLower === "hyper" ||
+      appLower === "tabby" ||
+      appLower === "mintty" ||
+      appLower === "cmd" ||
+      appLower === "powershell" ||
+      appLower === "pwsh" ||
+      appLower === "conhost"
+    ) {
+      return true;
+    }
+    if (
+      (appLower === "code" ||
+        appLower === "cursor" ||
+        appLower === "windsurf" ||
+        appLower === "zed") &&
+      /\b(terminal|powershell|pwsh|cmd|bash|zsh|wsl)\b/.test(titleLower)
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 async function copyWindows(): Promise<void> {
+  const isTerminal = await isWindowsTerminalFocused();
   const binaryPath = getNativeBinaryPath("windows-fast-paste");
   if (binaryPath) {
     try {
-      const exitCode = await execFileAsync(binaryPath, ["--copy"]);
+      const args = isTerminal ? ["--copy", "--terminal"] : ["--copy"];
+      const exitCode = await execFileAsync(binaryPath, args);
       if (exitCode === 0) return;
     } catch {}
   }
+  const sendKey = isTerminal ? "^+c" : "^c";
   await execAsync(
-    `powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('^c')"`,
+    `powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('${sendKey}')"`,
   );
 }
 
 async function copyLinux(): Promise<void> {
-  await tryExecAsync("xdotool key --clearmodifiers ctrl+c", "xdotool copy");
+  const isTerminal = await isLinuxTerminalFocused();
+  if (isWaylandSession()) {
+    const cmd = isTerminal
+      ? "wtype -M ctrl -M shift -P c -p c -m shift -m ctrl"
+      : "wtype -M ctrl -P c -p c -m ctrl";
+    if (await tryExecAsync(cmd, "wtype copy")) {
+      return;
+    }
+  }
+  const key = isTerminal ? "ctrl+shift+c" : "ctrl+c";
+  await tryExecAsync(`xdotool key --clearmodifiers ${key}`, "xdotool copy");
 }
 
 type PasteMethod = "native" | "legacy";
@@ -580,16 +633,26 @@ export async function captureSelectedText(): Promise<{
     log.warn(`Failed to capture selected text: ${message}`);
   } finally {
     // If nothing was selected/copied, restore user's prior clipboard immediately
-    // so screenshots and copied data are NEVER overwritten with sentinel strings.
+    // so screenshots and copied data are never overwritten with sentinel text.
+    // When the prior clipboard wasn't restorable (e.g. files), clear the sentinel
+    // rather than leaking `__cadence_capture_...__` onto the clipboard.
     if (clipboard.readText() === sentinel) {
-      restoreClipboardDirect(prior);
+      if (prior.restorable) {
+        restoreClipboardDirect(prior);
+      } else {
+        clipboard.clear();
+      }
     }
   }
 
   return {
     text: copiedText,
     restoreSnapshot: () => {
-      restoreClipboardDirect(prior);
+      if (prior.restorable) {
+        restoreClipboardDirect(prior);
+      } else if (clipboard.readText() === sentinel) {
+        clipboard.clear();
+      }
     },
   };
 }

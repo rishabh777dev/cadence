@@ -29,7 +29,24 @@ let stabilityTimer: ReturnType<typeof setTimeout> | null = null;
 let serverFailed = false;
 let activePort = WHISPER_SERVER_PORT;
 let activeUses = 0;
+const idleWaiters: Array<() => void> = [];
 let unloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+function waitForIdleUses(timeoutMs = 30_000): Promise<void> {
+  if (activeUses <= 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    timer.unref?.();
+    idleWaiters.push(finish);
+  });
+}
 
 function stopServerOnExit(): void {
   const proc = serverProcess;
@@ -113,6 +130,11 @@ export async function withServerUse<T>(fn: () => Promise<T>): Promise<T> {
     return await fn();
   } finally {
     activeUses--;
+    if (activeUses <= 0) {
+      while (idleWaiters.length > 0) {
+        idleWaiters.shift()?.();
+      }
+    }
     scheduleUnload();
   }
 }
@@ -121,6 +143,7 @@ export function startInBackground(modelId: string): void {
   if (getWhisperKeepAliveMinutes() === 0) return;
   if (serverProcess && currentModelId === modelId && serverReady) return;
   if (startPromise && currentModelId === modelId) return;
+  if (activeUses > 0 && currentModelId && currentModelId !== modelId) return;
 
   serverFailed = false;
   restartCount = 0;
@@ -169,6 +192,10 @@ export async function ensureServerRunning(modelId: string): Promise<void> {
 
   if (startPromise && currentModelId === modelId) {
     return startPromise;
+  }
+
+  if (activeUses > 0) {
+    await waitForIdleUses();
   }
 
   await stopServer();
