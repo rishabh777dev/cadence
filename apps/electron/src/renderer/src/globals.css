@@ -202,7 +202,8 @@
 
 @layer components {
   /*
-   * Glassmorphism 2.0: multi-layered frosted glass with specular light catches
+   * Glassmorphism 2.0: native OS acrylic/vibrancy handles deep backdrop blur;
+   * keep CSS layers lightweight so cards and scrolling don't multiply GPU blur passes.
    */
   .glass-window-shell {
     background: var(--glass-window);
@@ -216,15 +217,15 @@
   .glass-sidebar {
     background: var(--glass-sidebar);
     border-color: var(--glass-border);
-    -webkit-backdrop-filter: blur(28px) saturate(1.2);
-    backdrop-filter: blur(28px) saturate(1.2);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
   }
 
   .glass-topbar {
     background: var(--glass-topbar);
     border-color: var(--glass-border);
-    -webkit-backdrop-filter: blur(24px) saturate(1.2);
-    backdrop-filter: blur(24px) saturate(1.2);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
     box-shadow: 0 10px 28px -22px var(--glass-shadow);
   }
 
@@ -237,25 +238,14 @@
   .glass-card {
     background: var(--glass-card);
     border-color: var(--glass-card-border);
-    -webkit-backdrop-filter: blur(24px) saturate(1.2);
-    backdrop-filter: blur(24px) saturate(1.2);
-    box-shadow: inset 0 1px 0 0 var(--glass-card-border), 0 8px 32px -8px var(--glass-shadow);
+    box-shadow: inset 0 1px 0 0 var(--glass-card-border), 0 8px 24px -10px var(--glass-shadow);
   }
 
   /* Frosted Card Panel Utility */
   .glass-panel {
     background: var(--glass-card);
     border: 1px solid var(--glass-card-border);
-    -webkit-backdrop-filter: blur(24px) saturate(1.25);
-    backdrop-filter: blur(24px) saturate(1.25);
-    box-shadow: inset 0 1px 0 0 var(--glass-card-border), 0 10px 30px -10px var(--glass-shadow);
-  }
-
-  @supports ((backdrop-filter: blur(24px)) or (-webkit-backdrop-filter: blur(24px))) {
-    .glass-window-shell {
-      -webkit-backdrop-filter: blur(32px) saturate(1.2);
-      backdrop-filter: blur(32px) saturate(1.2);
-    }
+    box-shadow: inset 0 1px 0 0 var(--glass-card-border), 0 10px 26px -12px var(--glass-shadow);
   }
 
   /* OS Reduce Transparency override */

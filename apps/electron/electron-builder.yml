@@ -4,8 +4,10 @@ directories:
   buildResources: build
 files:
   - "out/**/*"
-  - "resources/**/*"
+  - "resources/icon.png"
+  - "resources/tray/**/*"
   - "package.json"
+  - "!node_modules/**/*"
 extraResources:
   - from: "resources/bin/${platform}-${arch}"
     to: "bin"
@@ -19,7 +21,9 @@ win:
     - from: "resources/whisper/win32-x64"
       to: "whisper/win32-x64"
       filter:
-        - "**/*"
+        - "whisper-server.exe"
+        - "whisper.dll"
+        - "ggml*.dll"
 nsis:
   artifactName: ${productName}-${version}-setup.${ext}
   shortcutName: ${productName}

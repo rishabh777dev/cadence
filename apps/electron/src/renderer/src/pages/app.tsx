@@ -1768,7 +1768,7 @@ export default function AppPage(): React.JSX.Element {
             </svg>
           ) : (
             <>
-              {isMagicEdit && (
+              {isMagicEdit && state !== "idle" && (
                 <svg
                   className="pill-sparkles"
                   width="14"

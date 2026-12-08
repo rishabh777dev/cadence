@@ -134,6 +134,11 @@ function compileWindows() {
       src: "windows-output-volume.c",
       libs: ["ole32.lib"],
     },
+    {
+      name: "windows-frontmost-app.exe",
+      src: "windows-frontmost-app.c",
+      libs: ["user32.lib", "kernel32.lib"],
+    },
   ];
 
   for (const bin of binaries) {

@@ -5,9 +5,8 @@ import {
   PageShell,
 } from "@renderer/pages/models/page-chrome";
 import { Bug, ExternalLink, Heart } from "lucide-react";
-import type { IconType } from "react-icons";
 
-type CardIcon = React.ComponentType<{ className?: string }> | IconType;
+type CardIcon = React.ComponentType<{ className?: string }>;
 
 function HelpCard({
   href,

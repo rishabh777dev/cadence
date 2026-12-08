@@ -96,6 +96,7 @@ import { normalizeAccelerator } from "./hotkey-utils";
 import { NativeKeyListener } from "./key-listener";
 import * as linuxAutostart from "./linux-autostart";
 import { checkLinuxSetup } from "./linux-setup";
+import { getNativeBinaryPath } from "./native-binary";
 import {
   captureSelectedText,
   isWaylandSession,
@@ -510,6 +511,63 @@ function getAppWindowPosition(): { x: number; y: number } {
   return presetPositionForDisplay(activeDisplay, position);
 }
 
+const PILL_IDLE_TEARDOWN_MS = 5 * 60 * 1000;
+const SETTINGS_MINIMIZED_TEARDOWN_MS = 2 * 60 * 1000;
+let pillIdleTeardownTimer: ReturnType<typeof setTimeout> | null = null;
+let settingsMinimizedTeardownTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelIdlePillTeardown(): void {
+  if (pillIdleTeardownTimer) {
+    clearTimeout(pillIdleTeardownTimer);
+    pillIdleTeardownTimer = null;
+  }
+}
+
+function scheduleIdlePillTeardown(): void {
+  cancelIdlePillTeardown();
+  pillIdleTeardownTimer = setTimeout(() => {
+    pillIdleTeardownTimer = null;
+    if (
+      !mainWindow ||
+      mainWindow.isDestroyed() ||
+      mainWindow.isVisible() ||
+      hotkeyPressed ||
+      magicEditPressed ||
+      isDeliveringPaste
+    ) {
+      return;
+    }
+    log.info("[pill] Tearing down idle hidden pill window to free memory");
+    mainWindow.close();
+  }, PILL_IDLE_TEARDOWN_MS);
+  pillIdleTeardownTimer.unref?.();
+}
+
+function cancelSettingsMinimizedTeardown(): void {
+  if (settingsMinimizedTeardownTimer) {
+    clearTimeout(settingsMinimizedTeardownTimer);
+    settingsMinimizedTeardownTimer = null;
+  }
+}
+
+function scheduleSettingsMinimizedTeardown(): void {
+  cancelSettingsMinimizedTeardown();
+  settingsMinimizedTeardownTimer = setTimeout(() => {
+    settingsMinimizedTeardownTimer = null;
+    if (
+      !settingsWindow ||
+      settingsWindow.isDestroyed() ||
+      !settingsWindow.isMinimized() ||
+      hotkeyRecorder
+    ) {
+      return;
+    }
+    log.info("[dashboard] Closing minimized window to tray to free memory");
+    settingsWindow.close();
+  }, SETTINGS_MINIMIZED_TEARDOWN_MS);
+  settingsMinimizedTeardownTimer.unref?.();
+}
+
 function createAppWindow(): void {
   const { x, y } = getAppWindowPosition();
 
@@ -604,6 +662,7 @@ function createAppWindow(): void {
   });
 
   mainWindow.on("closed", () => {
+    cancelIdlePillTeardown();
     if (moveTimeout) {
       clearTimeout(moveTimeout);
       moveTimeout = null;
@@ -626,6 +685,9 @@ function createAppWindow(): void {
   });
   mainWindow.webContents.on("did-finish-load", () => {
     log.info(`[pill] successfully finished loading ${getPillURL()}`);
+    if (!pillReadyPromise && mainWindow && !mainWindow.isVisible()) {
+      scheduleIdlePillTeardown();
+    }
   });
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -704,7 +766,20 @@ async function buildSettingsWindow(initialPath?: string): Promise<void> {
     mainWindow?.webContents.send("models:changed");
   });
 
+  settingsWindow.on("minimize", () => {
+    scheduleSettingsMinimizedTeardown();
+  });
+
+  settingsWindow.on("restore", () => {
+    cancelSettingsMinimizedTeardown();
+  });
+
+  settingsWindow.on("show", () => {
+    cancelSettingsMinimizedTeardown();
+  });
+
   settingsWindow.on("closed", () => {
+    cancelSettingsMinimizedTeardown();
     if (hotkeyRecorder) {
       stopHotkeyRecorderProcess();
       scheduleHotkeyRegistration(currentHotkeyAccel ?? undefined);
@@ -772,6 +847,7 @@ function handlePluginAction(
 let pillReadyPromise: Promise<void> | null = null;
 
 function showPill(): void {
+  cancelIdlePillTeardown();
   // Already waiting for a freshly-created pill to finish loading.
   if (pillReadyPromise) return;
 
@@ -1036,8 +1112,18 @@ async function getMacOpenAppCandidates(): Promise<OpenAppCandidate[]> {
   }
 }
 
-// Windows: Get active window process name + title via PowerShell
+// Windows: Get active window process name + title (preferring native Win32 helper;
+// falling back to PowerShell only if the native binary hasn't been compiled).
 async function getWindowsFrontmostApp(): Promise<string | null> {
+  const nativeBin = getNativeBinaryPath("windows-frontmost-app");
+  if (nativeBin) {
+    try {
+      return await execAsync(nativeBin, [], 500);
+    } catch {
+      return null;
+    }
+  }
+
   try {
     const script = `
       Add-Type @"
@@ -1288,6 +1374,7 @@ function hidePill(): void {
   if (mainWindow?.isVisible()) {
     mainWindow.hide();
   }
+  scheduleIdlePillTeardown();
   // Session ended (cancel, error, or paste complete). Clear latched hotkey
   // state so the next press starts fresh — e.g. after ESC while still
   // holding the dictation key.
@@ -1600,6 +1687,7 @@ async function factoryReset(): Promise<void> {
 }
 
 function showSettingsWindow(path?: string): void {
+  cancelSettingsMinimizedTeardown();
   if (!settingsWindow) {
     void createSettingsWindow(path);
     return;
@@ -1610,6 +1698,9 @@ function showSettingsWindow(path?: string): void {
   if (process.platform === "darwin") {
     app.dock?.show();
     app.focus({ steal: true });
+  }
+  if (settingsWindow.isMinimized()) {
+    settingsWindow.restore();
   }
   settingsWindow.show();
   settingsWindow.focus();
@@ -3160,10 +3251,20 @@ function registerMagicEditGlobalShortcutFallback(accel: string): void {
           await captureSelectedText();
         activeMagicEditRestore = restoreSnapshot;
         showPill();
+        if (pillReadyPromise) {
+          await pillReadyPromise;
+        }
         mainWindow?.webContents.send("magic-edit:down", selectedText);
         settingsWindow?.webContents.send("magic-edit:down", selectedText);
       } else {
         magicEditPressed = false;
+        if (pillReadyPromise) {
+          void pillReadyPromise.then(() => {
+            mainWindow?.webContents.send("magic-edit:up");
+            settingsWindow?.webContents.send("magic-edit:up");
+          });
+          return;
+        }
         mainWindow?.webContents.send("magic-edit:up");
         settingsWindow?.webContents.send("magic-edit:up");
       }
@@ -3350,6 +3451,8 @@ let isQuitting = false;
 let updateDownloadState: "idle" | "downloading" | "downloaded" = "idle";
 
 function cleanupBeforeQuit(): void {
+  cancelIdlePillTeardown();
+  cancelSettingsMinimizedTeardown();
   // No app-host plugin registry to dispose anymore — every hook (including
   // `dispose`) runs server-side, and the server has its own shutdown path.
   void disposeServerPlugins().catch(() => {});

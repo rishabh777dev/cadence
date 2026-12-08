@@ -48,6 +48,11 @@ export function TutorialDemo({
   onDictation?: () => void;
 }): React.JSX.Element {
   const [phase, setPhase] = useState<DemoPhase>("idle");
+  const [windowActive, setWindowActive] = useState<boolean>(() =>
+    typeof document === "undefined"
+      ? true
+      : !document.hidden && document.hasFocus(),
+  );
   const [hotkeyTokens, setHotkeyTokens] = useState<string[]>(() =>
     formatAcceleratorKeys(hotkey ?? DEFAULT_HOTKEY),
   );
@@ -83,13 +88,36 @@ export function TutorialDemo({
     timeoutRef.current = window.setTimeout(tick, dur);
   }, []);
 
+  // Track window visibility/focus so the scripted idle demo loop pauses
+  // immediately when Cadence is minimized or behind other apps (prevents
+  // idle 60fps SVG/GPU repaints).
+  useEffect(() => {
+    const syncActive = () => {
+      setWindowActive(!document.hidden && document.hasFocus());
+    };
+    window.addEventListener("focus", syncActive);
+    window.addEventListener("blur", syncActive);
+    document.addEventListener("visibilitychange", syncActive);
+    return () => {
+      window.removeEventListener("focus", syncActive);
+      window.removeEventListener("blur", syncActive);
+      document.removeEventListener("visibilitychange", syncActive);
+    };
+  }, []);
+
   useEffect(() => {
     // In interactive mode the demo only reacts to real hotkey presses, so the
-    // scripted loop never starts.
-    if (interactive) return;
+    // scripted loop never starts. When unfocused/hidden, return to calm idle.
+    if (interactive || !windowActive) {
+      clearLoop();
+      if (!livePressRef.current) {
+        setPhase("idle");
+      }
+      return;
+    }
     tick();
     return clearLoop;
-  }, [tick, clearLoop, interactive]);
+  }, [tick, clearLoop, interactive, windowActive]);
 
   // Read the configured hotkey from the shared settings cache (deduped with
   // every other settings consumer); skipped when the caller drives it.
@@ -186,11 +214,11 @@ export function TutorialDemo({
       {/* Wave + status pill card */}
       <div
         className={cn(
-          "relative w-full max-w-[560px] overflow-hidden border px-8 py-4 transition-all duration-300 backdrop-blur-md",
+          "relative w-full max-w-[560px] overflow-hidden border px-8 py-4 transition-colors duration-300",
           interactive ? "rounded-[24px]" : "rounded-full",
           pressed
-            ? "border-primary/60 bg-accent/80 shadow-inner"
-            : "border-border/50 bg-secondary/50 shadow-xs",
+            ? "border-primary/60 bg-accent/85 shadow-inner"
+            : "border-border/50 bg-secondary/75 shadow-xs",
         )}
       >
         <div className="mb-1.5 flex items-center justify-center gap-2">

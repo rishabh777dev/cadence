@@ -184,7 +184,10 @@ export async function transcribeWithMlxAsr(opts: {
       context: opts.context,
     });
   } finally {
-    await unlink(audioPath).catch(() => undefined);
+    await Promise.all([
+      unlink(audioPath).catch(() => undefined),
+      unlink(`${audioPath}.wav`).catch(() => undefined),
+    ]);
     if (!opts.deferUnload) scheduleUnload();
   }
 }
@@ -213,7 +216,10 @@ export async function transcribePcmWithMlxAsr(opts: {
       context: opts.context,
     });
   } finally {
-    await unlink(audioPath).catch(() => undefined);
+    await Promise.all([
+      unlink(audioPath).catch(() => undefined),
+      unlink(`${audioPath}.wav`).catch(() => undefined),
+    ]);
     if (!opts.deferUnload) scheduleUnload();
   }
 }
