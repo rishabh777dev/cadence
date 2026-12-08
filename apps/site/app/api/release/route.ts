@@ -34,10 +34,10 @@ export async function GET() {
     console.error("Release API error:", error);
     return NextResponse.json(
       {
-        tag: "v0.7.4",
-        version: "0.7.4",
-        name: "Cadence v0.7.4 Release",
-        htmlUrl: "https://github.com/rishabh777dev/cadence/releases/tag/v0.7.4",
+        tag: "v0.7.5",
+        version: "0.7.5",
+        name: "Cadence v0.7.5 Release",
+        htmlUrl: "https://github.com/rishabh777dev/cadence/releases/tag/v0.7.5",
         publishedAt: "2026-12-09T00:30:00Z",
       },
       { status: 200 },
