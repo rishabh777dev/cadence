@@ -84,7 +84,13 @@ const TONE_TABS: readonly ToneTab[] = [
 const isToneTab = (value: string): value is ToneTab =>
   (TONE_TABS as readonly string[]).includes(value);
 
-const FREESTYLE_CLOUD_PROVIDER = "freestyle-cloud";
+const CADENCE_CLOUD_PROVIDER = "cadence-cloud";
+
+function isCloudProvider(providerId: string | undefined): boolean {
+  return (
+    providerId === CADENCE_CLOUD_PROVIDER || providerId === "freestyle-cloud"
+  );
+}
 
 type CleanupCardValue = CleanupIntensity;
 
@@ -444,9 +450,7 @@ export default function TonePage(): React.JSX.Element {
       if (!availRes.ok) return;
       const models = (await availRes.json()) as AvailableModel[];
       const cloudLlm = models.find(
-        (model) =>
-          model.type === "llm" &&
-          model.provider_id === FREESTYLE_CLOUD_PROVIDER,
+        (model) => model.type === "llm" && isCloudProvider(model.provider_id),
       );
       if (!cloudLlm) return;
 

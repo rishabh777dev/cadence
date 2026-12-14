@@ -1256,7 +1256,10 @@ export default function AppPage(): React.JSX.Element {
         if (res.ok) {
           const data = (await res.json()) as { editedText?: string };
           if (data.editedText) {
-            await window.api.pasteText(data.editedText, appContextRef.current);
+            await window.api.pasteText(data.editedText, appContextRef.current, {
+              appendSpace: false,
+            });
+            window.api?.sendTranscriptionDone?.();
           }
         } else {
           const errBody = (await res.json().catch(() => null)) as {
@@ -1629,6 +1632,13 @@ export default function AppPage(): React.JSX.Element {
       if (stateRef.current !== "idle") cancelRecording();
     });
     const removeMagicDown = window.api?.onMagicEditDown?.((selectedText) => {
+      if (
+        wantsMicRef.current ||
+        stateRef.current === "recording" ||
+        stateRef.current === "initializing"
+      ) {
+        return;
+      }
       if (!pillActiveRef.current) {
         stateRef.current = "idle";
       }

@@ -19,8 +19,12 @@ const api = {
   isE2E: process.env.FREESTYLE_E2E === "1",
   defaultHotkey: getDefaultHotkey(),
   defaultMagicEditHotkey: getDefaultMagicEditHotkey(),
-  pasteText: (text: string, appContext?: string | null): Promise<void> =>
-    ipcRenderer.invoke("paste:text", text, appContext ?? null),
+  pasteText: (
+    text: string,
+    appContext?: string | null,
+    options?: { appendSpace?: boolean },
+  ): Promise<void> =>
+    ipcRenderer.invoke("paste:text", text, appContext ?? null, options),
   copyText: (text: string, appContext?: string | null): Promise<void> =>
     ipcRenderer.invoke("copy:text", text, appContext ?? null),
   prepareSystemAudio: (mode: ActiveAudioPlaybackMode): Promise<void> =>

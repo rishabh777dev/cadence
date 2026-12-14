@@ -14,7 +14,11 @@ declare global {
       isE2E: boolean;
       defaultHotkey: string;
       defaultMagicEditHotkey: string;
-      pasteText: (text: string, appContext?: string | null) => Promise<void>;
+      pasteText: (
+        text: string,
+        appContext?: string | null,
+        options?: { appendSpace?: boolean },
+      ) => Promise<void>;
       copyText: (text: string, appContext?: string | null) => Promise<void>;
       prepareSystemAudio: (mode: ActiveAudioPlaybackMode) => Promise<void>;
       duckSystemAudio: () => Promise<void>;

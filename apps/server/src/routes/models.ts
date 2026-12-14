@@ -1,4 +1,7 @@
-﻿import { configureModelSchema } from "@cadence-voice/validations";
+﻿import {
+  configureModelSchema,
+  sanitizeSttBaseUrl,
+} from "@cadence-voice/validations";
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import {
@@ -6,7 +9,7 @@ import {
   FREESTYLE_CLOUD_PROVIDER_ID,
   FREESTYLE_CLOUD_TRANSCRIBE_MODEL_ID,
 } from "../lib/cadence-cloud.js";
-import { getDb } from "../lib/db.js";
+import { getDb, readSetting } from "../lib/db.js";
 import { getLiveProviderModels } from "../lib/fetch-provider-models.js";
 import {
   LEGACY_MLX_ASR_MODELS,
@@ -495,7 +498,11 @@ const models = new Hono()
         }
 
         const apiKey = body.api_key || getApiKeyForProvider(provider);
-        if (!apiKey && provider !== "freestyle-cloud") {
+        if (
+          !apiKey &&
+          provider !== FREESTYLE_CLOUD_PROVIDER_ID &&
+          provider !== "freestyle-cloud"
+        ) {
           return c.json({
             ok: false,
             error: `No API key configured for ${provider}.`,
@@ -519,8 +526,14 @@ const models = new Hono()
             });
           }
         } else if (provider === "openai") {
-          const res = await fetch("https://api.openai.com/v1/models", {
-            headers: { Authorization: `Bearer ${apiKey}` },
+          const customBaseUrl = sanitizeSttBaseUrl(
+            readSetting("openai_stt_base_url") ?? "",
+          );
+          const modelsUrl = customBaseUrl
+            ? `${customBaseUrl.replace(/\/+$/, "")}/models`
+            : "https://api.openai.com/v1/models";
+          const res = await fetch(modelsUrl, {
+            headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
             signal: AbortSignal.timeout(6000),
           });
           if (!res.ok) {

@@ -13,6 +13,7 @@ const PROVIDER_PREFIXED_CHAT_MODELS = new Set([
   "openrouter",
   "vercel",
   "local-llm",
+  "cadence-cloud",
   "freestyle-cloud",
 ]);
 

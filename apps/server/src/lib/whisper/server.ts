@@ -23,6 +23,7 @@ let serverProcess: ChildProcess | null = null;
 let currentModelId: string | null = null;
 let serverReady = false;
 let startPromise: Promise<void> | null = null;
+let lifecyclePromise: Promise<void> | null = null;
 let autoRestart = false;
 let restartCount = 0;
 let stabilityTimer: ReturnType<typeof setTimeout> | null = null;
@@ -190,25 +191,45 @@ export async function ensureServerRunning(modelId: string): Promise<void> {
     return;
   }
 
-  if (startPromise && currentModelId === modelId) {
-    return startPromise;
+  while (lifecyclePromise) {
+    await lifecyclePromise;
   }
 
-  if (activeUses > 0) {
-    await waitForIdleUses();
+  if (serverProcess && currentModelId === modelId && serverReady) {
+    return;
   }
 
-  await stopServer();
-  autoRestart = true;
-  serverFailed = false;
+  const transition = (async () => {
+    if (startPromise && currentModelId === modelId) {
+      await startPromise;
+      return;
+    }
 
-  const promise = doStart(modelId);
-  startPromise = promise;
+    if (activeUses > 0) {
+      await waitForIdleUses();
+    }
+
+    await stopServer();
+    autoRestart = true;
+    serverFailed = false;
+
+    const promise = doStart(modelId);
+    startPromise = promise;
+    try {
+      await promise;
+    } finally {
+      if (startPromise === promise) {
+        startPromise = null;
+      }
+    }
+  })();
+
+  lifecyclePromise = transition;
   try {
-    await promise;
+    await transition;
   } finally {
-    if (startPromise === promise) {
-      startPromise = null;
+    if (lifecyclePromise === transition) {
+      lifecyclePromise = null;
     }
   }
 }

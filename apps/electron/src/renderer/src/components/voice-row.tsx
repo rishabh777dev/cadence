@@ -100,7 +100,9 @@ export function VoiceRow({
     /(not installed|not found|missing|FREESTYLE|Python)/i.test(
       item.state.error,
     );
-  const isFreestyleCloud = item.available?.provider_id === "freestyle-cloud";
+  const isFreestyleCloud =
+    item.available?.provider_id === "cadence-cloud" ||
+    item.available?.provider_id === "freestyle-cloud";
   return (
     <div
       className={cn(

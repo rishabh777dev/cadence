@@ -3,6 +3,7 @@ import { createAppLogger } from "@cadence-voice/utils";
 import { upgradeWebSocket } from "@hono/node-server";
 import { Hono } from "hono";
 import {
+  CADENCE_CLOUD_CLEANUP_MODEL_ID,
   FREESTYLE_CLOUD_PROVIDER_ID,
   FreestyleCloudAuthError,
   FreestyleCloudUsageError,
@@ -479,7 +480,7 @@ const stream = new Hono().get(
                 ? FREESTYLE_CLOUD_PROVIDER_ID
                 : null;
               const llmModel = cloudHandledPostProcess
-                ? "freestyle-cloud/post-process"
+                ? CADENCE_CLOUD_CLEANUP_MODEL_ID
                 : null;
 
               const sttAfterCommitMs =
@@ -708,6 +709,15 @@ const stream = new Hono().get(
             // Ignore close from a superseded socket (replaced on a later "start").
             if (upstream !== session) return;
             upstream = null;
+            if (pendingCommit) {
+              pendingCommit = false;
+              sessionTransportUnavailable = true;
+              safeSend(ws, {
+                type: "error",
+                message: "Streaming connection closed before final transcript",
+              });
+              return;
+            }
             if (
               !closed &&
               !sessionTransportUnavailable &&
@@ -831,6 +841,7 @@ const stream = new Hono().get(
               shouldKeepStreamingUpstreamAlive(nextConfig.voice.provider);
             if (upstream?.reset && sameConfig && keepWarm) {
               upstream.reset();
+              upstream.setContext?.(effectiveAppContext());
               const voice = voiceDefaults ?? getDefaultModels().voice;
               if (voice) {
                 const token = ++readyToken;

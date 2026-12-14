@@ -1,6 +1,12 @@
 import { Button } from "@renderer/components/ui/button";
 import { useCloudAuth } from "@renderer/lib/auth-context";
-import type { AvailableModel } from "@renderer/lib/models";
+import {
+  type AvailableModel,
+  CADENCE_CLOUD_CLEANUP_MODEL_ID,
+  CADENCE_CLOUD_MODEL_ID,
+  CADENCE_CLOUD_PROVIDER_ID,
+  isCadenceCloudProvider,
+} from "@renderer/lib/models";
 import { cn, ON_DEVICE_PHRASE } from "@renderer/lib/utils";
 import { Check, Cloud, ExternalLink, Key, Laptop, Mic } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -14,23 +20,24 @@ import type { UseModels } from "./use-models";
 import { displayName } from "./utils";
 
 export const FREESTYLE_CLOUD_TIER: AvailableModel = {
-  provider_id: "freestyle-cloud",
+  provider_id: CADENCE_CLOUD_PROVIDER_ID,
   provider_name: "Cadence Transcribe",
-  model_id: "freestyle-cloud/stt",
+  model_id: CADENCE_CLOUD_MODEL_ID,
   model_name: "Cadence Transcribe",
   type: "voice",
 };
 
 export const FREESTYLE_CLOUD_CLEANUP: AvailableModel = {
-  provider_id: "freestyle-cloud",
+  provider_id: CADENCE_CLOUD_PROVIDER_ID,
   provider_name: "Cadence Transcribe",
-  model_id: "freestyle-cloud/post-process",
+  model_id: CADENCE_CLOUD_CLEANUP_MODEL_ID,
   model_name: "Cadence Cleanup",
   type: "llm",
 };
 
 const MANAGED_PROVIDERS = new Set([
-  FREESTYLE_CLOUD_TIER.provider_id,
+  CADENCE_CLOUD_PROVIDER_ID,
+  "freestyle-cloud",
   "local-whisper",
   "local-mlx",
 ]);
@@ -57,7 +64,16 @@ function voiceMatches(
   modelId: string,
   provider: string,
 ): boolean {
-  return voice?.provider === provider && voice?.model_id === modelId;
+  if (!voice) return false;
+  if (
+    isCadenceCloudProvider(provider) &&
+    isCadenceCloudProvider(voice.provider)
+  ) {
+    return (
+      voice.model_id === modelId || voice.model_id === "freestyle-cloud/stt"
+    );
+  }
+  return voice.provider === provider && voice.model_id === modelId;
 }
 
 /** Modal tier picker: Freestyle bundle → browse local → browse BYOK. */
@@ -81,8 +97,7 @@ export function TranscriptionPicker({
   const localItems = m.voiceItems.filter((it) => it.kind === "local");
   const byokCount = m.voiceItems.filter(
     (it) =>
-      it.kind === "cloud" &&
-      it.available?.provider_id !== FREESTYLE_CLOUD_TIER.provider_id,
+      it.kind === "cloud" && !isCadenceCloudProvider(it.available?.provider_id),
   ).length;
 
   const localActive = isLocalVoice(m.defaultVoice);

@@ -39,6 +39,9 @@ export class OpenAITranscriptionProvider implements TranscriptionProvider {
   }
 
   supportsStreaming(modelId: string): boolean {
+    if (sanitizeSttBaseUrl(readSetting("openai_stt_base_url") ?? "")) {
+      return false;
+    }
     return stripProviderPrefix(modelId).includes("transcribe");
   }
 

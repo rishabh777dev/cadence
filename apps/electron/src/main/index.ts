@@ -715,11 +715,13 @@ async function buildSettingsWindow(initialPath?: string): Promise<void> {
   // assigning `settingsWindow` and using it, so a close (or a concurrent open)
   // during the probe can't null-deref or show a half-loaded window.
   let onboardingDone = readSettings().onboardingComplete === true;
-  // Also consider onboarding done if the server reports any configured models
-  // (existing users who never went through onboarding). Read through the API
-  // rather than opening the SQLite file, so a configured remote server counts.
-  if (!onboardingDone && (await getConfiguredModelCount()) > 0) {
-    onboardingDone = true;
+  // Wait for the embedded server to finish binding on cold launch before
+  // probing configured models so existing users aren't falsely sent to onboarding.
+  if (!onboardingDone) {
+    await waitForServerReady();
+    if ((await getConfiguredModelCount()) > 0) {
+      onboardingDone = true;
+    }
   }
   const startPath = !onboardingDone ? "/onboarding" : (initialPath ?? "/today");
 
@@ -1426,6 +1428,7 @@ const HIDE_PILL_FOCUS_SETTLE_MS: Record<string, number> = {
 async function deliverOutput(
   text: string,
   mode: typeof OutputMode.Paste | typeof OutputMode.Clipboard,
+  options?: { appendSpace?: boolean },
 ): Promise<void> {
   if (!text.trim()) {
     relayServerEvent({
@@ -1440,10 +1443,14 @@ async function deliverOutput(
     if (mode === OutputMode.Paste) {
       isDeliveringPaste = true;
       try {
-        await pasteIntoFocusedApp(text, async () => {
-          hidePill();
-          await wait(HIDE_PILL_FOCUS_SETTLE_MS[process.platform] ?? 0);
-        });
+        await pasteIntoFocusedApp(
+          text,
+          async () => {
+            hidePill();
+            await wait(HIDE_PILL_FOCUS_SETTLE_MS[process.platform] ?? 0);
+          },
+          options,
+        );
       } finally {
         isDeliveringPaste = false;
         if (activeMagicEditRestore) {
@@ -2045,8 +2052,13 @@ if (!gotTheLock) {
     // with it before the renderer called this.
     ipcMain.handle(
       "paste:text",
-      async (_event, text: string, _appContext?: string | null) => {
-        await deliverOutput(text, OutputMode.Paste);
+      async (
+        _event,
+        text: string,
+        _appContext?: string | null,
+        options?: { appendSpace?: boolean },
+      ) => {
+        await deliverOutput(text, OutputMode.Paste, options);
       },
     );
 
@@ -3269,31 +3281,53 @@ function scheduleMagicEditHotkeyRegistration(hotkey?: string): void {
   });
 }
 
+let magicEditCapturePromise: Promise<void> | null = null;
+
+function sendMagicEditDown(): void {
+  if (hotkeyPressed || magicEditPressed) return;
+  magicEditPressed = true;
+  if (hotkeyActivationMode !== "toggle") {
+    armMagicEditStuckWatchdog();
+  }
+  magicEditCapturePromise = (async () => {
+    try {
+      const { text: selectedText, restoreSnapshot } =
+        await captureSelectedText();
+      activeMagicEditRestore = restoreSnapshot;
+      showPill();
+      if (pillReadyPromise) {
+        await pillReadyPromise;
+      }
+      mainWindow?.webContents.send("magic-edit:down", selectedText);
+      settingsWindow?.webContents.send("magic-edit:down", selectedText);
+    } catch (err) {
+      hotkeyLog.warn(`Magic edit capture failed: ${err}`);
+    }
+  })();
+}
+
+function sendMagicEditUp(): void {
+  if (!magicEditPressed) return;
+  magicEditPressed = false;
+  clearMagicEditStuckWatchdog();
+  if (magicEditCapturePromise) {
+    void magicEditCapturePromise.then(() => {
+      mainWindow?.webContents.send("magic-edit:up");
+      settingsWindow?.webContents.send("magic-edit:up");
+    });
+    return;
+  }
+  mainWindow?.webContents.send("magic-edit:up");
+  settingsWindow?.webContents.send("magic-edit:up");
+}
+
 function registerMagicEditGlobalShortcutFallback(accel: string): void {
   try {
-    const onToggle = async (): Promise<void> => {
+    const onToggle = (): void => {
       if (!magicEditPressed) {
-        magicEditPressed = true;
-        const { text: selectedText, restoreSnapshot } =
-          await captureSelectedText();
-        activeMagicEditRestore = restoreSnapshot;
-        showPill();
-        if (pillReadyPromise) {
-          await pillReadyPromise;
-        }
-        mainWindow?.webContents.send("magic-edit:down", selectedText);
-        settingsWindow?.webContents.send("magic-edit:down", selectedText);
+        sendMagicEditDown();
       } else {
-        magicEditPressed = false;
-        if (pillReadyPromise) {
-          void pillReadyPromise.then(() => {
-            mainWindow?.webContents.send("magic-edit:up");
-            settingsWindow?.webContents.send("magic-edit:up");
-          });
-          return;
-        }
-        mainWindow?.webContents.send("magic-edit:up");
-        settingsWindow?.webContents.send("magic-edit:up");
+        sendMagicEditUp();
       }
     };
 
@@ -3354,44 +3388,23 @@ async function registerMagicEditHotkey(hotkey?: string): Promise<void> {
 
     currentMagicEditAccel = normalized;
 
-    let magicEditCapturePromise: Promise<void> | null = null;
-
     // Use NativeKeyListener first (handles push-to-talk & toggle, pure modifiers like Ctrl+Alt, mouse buttons, chords)
     const listener = new NativeKeyListener({
       hotkey: normalized,
       onKeyDown: () => {
-        if (magicEditPressed) return;
-        magicEditPressed = true;
-        armMagicEditStuckWatchdog();
-        magicEditCapturePromise = (async () => {
-          try {
-            const { text: selectedText, restoreSnapshot } =
-              await captureSelectedText();
-            activeMagicEditRestore = restoreSnapshot;
-            showPill();
-            if (pillReadyPromise) {
-              await pillReadyPromise;
-            }
-            mainWindow?.webContents.send("magic-edit:down", selectedText);
-            settingsWindow?.webContents.send("magic-edit:down", selectedText);
-          } catch (err) {
-            hotkeyLog.warn(`Magic edit capture failed: ${err}`);
+        if (hotkeyActivationMode === "toggle") {
+          if (!magicEditPressed) {
+            sendMagicEditDown();
+          } else {
+            sendMagicEditUp();
           }
-        })();
-      },
-      onKeyUp: () => {
-        if (!magicEditPressed) return;
-        magicEditPressed = false;
-        clearMagicEditStuckWatchdog();
-        if (magicEditCapturePromise) {
-          void magicEditCapturePromise.then(() => {
-            mainWindow?.webContents.send("magic-edit:up");
-            settingsWindow?.webContents.send("magic-edit:up");
-          });
           return;
         }
-        mainWindow?.webContents.send("magic-edit:up");
-        settingsWindow?.webContents.send("magic-edit:up");
+        sendMagicEditDown();
+      },
+      onKeyUp: () => {
+        if (hotkeyActivationMode === "toggle") return;
+        sendMagicEditUp();
       },
       onError: (error) => {
         hotkeyLog.warn(`Magic Edit native key listener error: ${error}`);

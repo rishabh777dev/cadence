@@ -1,6 +1,9 @@
 import { Button } from "@renderer/components/ui/button";
 import { useCloudAuth } from "@renderer/lib/auth-context";
-import type { AvailableModel } from "@renderer/lib/models";
+import {
+  type AvailableModel,
+  isCadenceCloudProvider,
+} from "@renderer/lib/models";
 import { settingsQueryOptions } from "@renderer/lib/query";
 import { cn, ON_DEVICE_PHRASE } from "@renderer/lib/utils";
 import { SETTINGS_KEYS } from "@shared/settings-keys";
@@ -20,12 +23,6 @@ import {
 } from "./transcription-picker";
 import { useModels } from "./use-models";
 import { displayName } from "./utils";
-
-/**
- * Managed provider that needs no key. It can handle transcription, cleanup, or
- * both, depending on which sides the user routes to it.
- */
-const FREESTYLE_CLOUD_PROVIDER = "freestyle-cloud";
 
 export default function ModelsPage(): React.JSX.Element {
   const { t } = useTranslation();
@@ -54,8 +51,7 @@ export default function ModelsPage(): React.JSX.Element {
   >(null);
   const [warmingOpen, setWarmingOpen] = useState(false);
 
-  const freestyleVoiceActive =
-    m.defaultVoice?.provider === FREESTYLE_CLOUD_PROVIDER;
+  const freestyleVoiceActive = isCadenceCloudProvider(m.defaultVoice?.provider);
   const syncingFreestyleCleanup = useRef(false);
 
   const cloudUserId = cloudAuth.user?.id ?? null;
@@ -85,8 +81,9 @@ export default function ModelsPage(): React.JSX.Element {
     }
     const needsSync =
       !m.llmCleanup ||
-      m.defaultLlm?.provider !== FREESTYLE_CLOUD_PROVIDER ||
-      m.defaultLlm?.model_id !== FREESTYLE_CLOUD_CLEANUP.model_id;
+      !isCadenceCloudProvider(m.defaultLlm?.provider) ||
+      (m.defaultLlm?.model_id !== FREESTYLE_CLOUD_CLEANUP.model_id &&
+        m.defaultLlm?.model_id !== "freestyle-cloud/post-process");
     if (!needsSync) return;
 
     syncingFreestyleCleanup.current = true;
@@ -145,7 +142,7 @@ export default function ModelsPage(): React.JSX.Element {
     model: AvailableModel,
     { closeAfter = false }: { closeAfter?: boolean } = {},
   ): void => {
-    if (model.provider_id === FREESTYLE_CLOUD_PROVIDER) {
+    if (isCadenceCloudProvider(model.provider_id)) {
       void configureFreestylePair().then(() => {
         if (closeAfter) closeModal();
       });
@@ -154,7 +151,7 @@ export default function ModelsPage(): React.JSX.Element {
 
     const needsKey =
       model.provider_id !== "local-llm" &&
-      model.provider_id !== FREESTYLE_CLOUD_PROVIDER &&
+      !isCadenceCloudProvider(model.provider_id) &&
       !m.keyProviders.has(model.provider_id);
     if (needsKey) {
       setKeyError(null);
@@ -205,13 +202,14 @@ export default function ModelsPage(): React.JSX.Element {
     if (freestyleVoiceActive) return;
 
     if (
-      model.provider_id === FREESTYLE_CLOUD_PROVIDER &&
-      model.model_id === FREESTYLE_CLOUD_CLEANUP.model_id
+      isCadenceCloudProvider(model.provider_id) &&
+      (model.model_id === FREESTYLE_CLOUD_CLEANUP.model_id ||
+        model.model_id === "freestyle-cloud/post-process")
     ) {
       return;
     }
 
-    if (model.provider_id === FREESTYLE_CLOUD_PROVIDER) {
+    if (isCadenceCloudProvider(model.provider_id)) {
       void (async () => {
         setCloudBusy(true);
         try {
@@ -227,7 +225,7 @@ export default function ModelsPage(): React.JSX.Element {
 
     const needsKey =
       model.provider_id !== "local-llm" &&
-      model.provider_id !== FREESTYLE_CLOUD_PROVIDER &&
+      !isCadenceCloudProvider(model.provider_id) &&
       !m.keyProviders.has(model.provider_id);
     if (needsKey) {
       setKeyError(null);
@@ -289,7 +287,7 @@ export default function ModelsPage(): React.JSX.Element {
       if (pendingModel && type) {
         if (
           type === "voice" &&
-          pendingModel.provider_id === FREESTYLE_CLOUD_PROVIDER
+          isCadenceCloudProvider(pendingModel.provider_id)
         ) {
           await configureFreestylePair();
         } else {

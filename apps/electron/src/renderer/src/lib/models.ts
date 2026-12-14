@@ -78,8 +78,19 @@ export interface MlxAsrStatus {
   setupHint: string | null;
 }
 
-export const FREESTYLE_CLOUD_PROVIDER_ID = "freestyle-cloud";
-export const FREESTYLE_CLOUD_MODEL_ID = "freestyle-cloud/stt";
+export const CADENCE_CLOUD_PROVIDER_ID = "cadence-cloud";
+export const CADENCE_CLOUD_MODEL_ID = "cadence-cloud/stt";
+export const CADENCE_CLOUD_CLEANUP_MODEL_ID = "cadence-cloud/post-process";
+export const FREESTYLE_CLOUD_PROVIDER_ID = CADENCE_CLOUD_PROVIDER_ID;
+export const FREESTYLE_CLOUD_MODEL_ID = CADENCE_CLOUD_MODEL_ID;
+
+export function isCadenceCloudProvider(
+  providerId: string | null | undefined,
+): boolean {
+  return (
+    providerId === CADENCE_CLOUD_PROVIDER_ID || providerId === "freestyle-cloud"
+  );
+}
 
 export const CLOUD_VOICE_PROVIDERS = [
   FREESTYLE_CLOUD_PROVIDER_ID,
@@ -119,6 +130,7 @@ export const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   mistral: "Mistral",
   openrouter: "OpenRouter",
   vercel: "Vercel AI Gateway",
+  "cadence-cloud": "Cadence Cloud",
   "freestyle-cloud": "Cadence Cloud",
   "local-llm": "Local LLM",
   "local-whisper": "Local Whisper",
@@ -370,10 +382,9 @@ export function buildVoiceItems(
       cost: meta?.cost,
       streaming: meta?.streaming,
       note: meta?.note,
-      hasKey:
-        m.provider_id === FREESTYLE_CLOUD_PROVIDER_ID
-          ? !!ctx.cloudSignedIn
-          : ctx.keyProviders.has(m.provider_id),
+      hasKey: isCadenceCloudProvider(m.provider_id)
+        ? !!ctx.cloudSignedIn
+        : ctx.keyProviders.has(m.provider_id),
       available: m,
       selected:
         ctx.selectedProvider === m.provider_id &&

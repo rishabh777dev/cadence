@@ -2,6 +2,7 @@ import { sanitizeTranscriptText } from "@cadence-voice/stt";
 import { createAppLogger } from "@cadence-voice/utils";
 import { Hono } from "hono";
 import {
+  CADENCE_CLOUD_CLEANUP_MODEL_ID,
   FREESTYLE_CLOUD_PROVIDER_ID,
   FreestyleCloudAuthError,
   FreestyleCloudUsageError,
@@ -361,7 +362,7 @@ const transcribeRoute = new Hono().post("/", async (c) => {
               voiceModel,
               llmProvider: FREESTYLE_CLOUD_PROVIDER_ID,
               llmModel:
-                defaults.llm?.model_id ?? "freestyle-cloud/post-process",
+                defaults.llm?.model_id ?? CADENCE_CLOUD_CLEANUP_MODEL_ID,
               durationMs,
               audioDurationMs,
               inputTokens,

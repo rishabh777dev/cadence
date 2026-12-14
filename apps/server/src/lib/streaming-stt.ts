@@ -1,5 +1,5 @@
 ﻿import { FREESTYLE_CLOUD_PROVIDER_ID } from "./cadence-cloud.js";
-import { getDb } from "./db.js";
+import { getDb, readSetting } from "./db.js";
 import { MLX_ASR_PROVIDER_ID } from "./mlx-asr/constants.js";
 import { getSessionToken } from "./sessions.js";
 import { getProvider, supportsSessionTransport } from "./streaming/registry.js";
@@ -85,8 +85,12 @@ export function getApiKeyForProvider(providerId: string): string | null {
     const row = db
       .prepare("SELECT key FROM api_keys WHERE provider = ?")
       .get(providerId) as { key: string } | undefined;
-    return row?.key ?? null;
+    if (row?.key) return row.key;
   } catch {
-    return null;
+    // Fall through to provider-specific settings lookup.
   }
+  if (providerId === "openai") {
+    return readSetting("openai_stt_api_key")?.trim() || null;
+  }
+  return null;
 }
