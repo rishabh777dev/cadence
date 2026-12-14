@@ -31,6 +31,10 @@ function stripTrailingFinTags(text: string): string {
   return text.replace(/(?:\s*<\/?fin>\s*)+$/gi, "").trim();
 }
 
+function stripTranscriptTags(text: string): string {
+  return text.replace(/<\/?transcript>/gi, "").trim();
+}
+
 /**
  * Collapse spurious line breaks emitted by local ASR engines.
  *
@@ -105,7 +109,8 @@ export function isWhisperHallucination(text: string): boolean {
 }
 
 export function sanitizeTranscriptText(text: string): string {
-  let cleaned = stripWrappingQuotes(text);
+  let cleaned = stripTranscriptTags(text);
+  cleaned = stripWrappingQuotes(cleaned);
   cleaned = stripTrailingFinTags(cleaned);
   cleaned = stripTrailingDuplicate(cleaned);
   if (isWhisperHallucination(cleaned)) {

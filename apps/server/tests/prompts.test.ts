@@ -162,3 +162,17 @@ describe("resolveBaseCleanupPrompt", () => {
     expect(resolveBaseCleanupPrompt("custom", "  do x  ")).toBe("do x");
   });
 });
+
+describe("list formatting & injection guard prompts", () => {
+  it("includes point-wise list formatting guidance across all presets", () => {
+    for (const intensity of ["low", "medium", "high"] as const) {
+      const prompt = buildRewritePrompt(
+        "Okay, I am going to tell you some things point-wise. The first one is fix A. Second point fix B.",
+        { intensity },
+      );
+      expect(prompt.system).toContain("point-wise");
+      expect(prompt.system).toContain("the first one is");
+      expect(prompt.prompt).toContain("point-wise enumerations");
+    }
+  });
+});

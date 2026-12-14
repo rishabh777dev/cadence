@@ -16,6 +16,12 @@ describe("sanitizeTranscriptText", () => {
     );
   });
 
+  it("strips accidental <transcript> wrapper tags", () => {
+    expect(
+      sanitizeTranscriptText("<transcript>\n1. Fix bugs.\n</transcript>"),
+    ).toBe("1. Fix bugs.");
+  });
+
   it("strips trailing <fin> tags from gpt-oss output", () => {
     expect(
       sanitizeTranscriptText("Let's just do a remote Zoom call instead.<fin>"),
