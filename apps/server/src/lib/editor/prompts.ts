@@ -190,6 +190,7 @@ export function buildRewritePrompt(
     developerTone?: CleanupDeveloperTone;
     developerTags?: string[];
     overallTone?: CleanupOverallTone;
+    vocabularyHints?: string[];
   },
 ): { system: string; prompt: string } {
   const languageBlock = buildLanguageBlock(options?.language);
@@ -213,6 +214,10 @@ export function buildRewritePrompt(
     options?.intensity ?? DEFAULT_CLEANUP_INTENSITY,
     options?.customPrompt,
   );
+  const vocabularyBlock =
+    options?.vocabularyHints && options.vocabularyHints.length > 0
+      ? `\n\nPreferred Brand & Term Spellings: ${options.vocabularyHints.join(", ")}. Only use these exact spellings when a phonetic match or obvious transcription error clearly refers to that term in context — never insert unrelated terms or alter the speaker's intended word.`
+      : "";
 
   const rawCodes = options?.language
     ? options.language
@@ -226,7 +231,7 @@ export function buildRewritePrompt(
     : "";
 
   return {
-    system: baseSystem + languageBlock + destinationBlock,
+    system: baseSystem + languageBlock + destinationBlock + vocabularyBlock,
     prompt: `${getCleanupPromptConfig().transcriptEditUserPrompt}${destinationUserPromptBlock}${langUserPrompt}\n\n<transcript>\n${inputText}\n</transcript>`,
   };
 }

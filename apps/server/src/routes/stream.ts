@@ -99,6 +99,10 @@ const stream = new Hono().get(
         voice.provider,
         voice.model_id,
         true,
+        {
+          appContext,
+          includeSmartTerms: true,
+        },
       );
       // Freestyle Cloud post-processes server-side, so its cleanup preferences
       // are part of the session transport config: if they change mid-session we

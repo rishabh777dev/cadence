@@ -1,5 +1,6 @@
 export const SETTINGS_KEYS = {
   advancedMode: "advanced_mode",
+  autoLearnCorrections: "auto_learn_corrections",
   cleanupAppAssignments: "cleanup_app_assignments",
   cleanupCustomPrompt: "cleanup_custom_prompt",
   cleanupDeveloperTags: "cleanup_developer_tags",
@@ -38,6 +39,7 @@ export const SETTINGS_KEYS = {
   openaiSttApiKey: "openai_stt_api_key",
   openaiSttBaseUrl: "openai_stt_base_url",
   outputMode: "output_mode",
+  smartVocabularyBrands: "smart_vocabulary_brands",
   soundEnabled: "sound_enabled",
   theme: "theme",
 } as const;

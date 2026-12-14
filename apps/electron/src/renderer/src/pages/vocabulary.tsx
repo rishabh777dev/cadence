@@ -8,6 +8,7 @@ import { Button } from "@renderer/components/ui/button";
 import { Input } from "@renderer/components/ui/input";
 import { getClient } from "@renderer/lib/api";
 import { SEARCH_SHORTCUT_LABEL } from "@renderer/lib/platform";
+import { SETTINGS_QUERY_KEY, settingsQueryOptions } from "@renderer/lib/query";
 import { cn } from "@renderer/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -25,6 +26,7 @@ import {
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Trans, useTranslation } from "react-i18next";
+import { SETTINGS_KEYS } from "../../../shared/settings-keys";
 
 interface VocabularyEntry {
   id: number;
@@ -65,6 +67,29 @@ export default function VocabularyPage(): React.JSX.Element {
     () => queryClient.invalidateQueries({ queryKey: ["vocabulary"] }),
     [queryClient],
   );
+
+  const { data: settings } = useQuery(settingsQueryOptions());
+  const smartBrandsEnabled =
+    settings?.[SETTINGS_KEYS.smartVocabularyBrands] !== "false";
+
+  const toggleSmartBrands = useCallback(async () => {
+    const next = smartBrandsEnabled ? "false" : "true";
+    try {
+      await getClient().api.settings[":key"].$put({
+        param: { key: SETTINGS_KEYS.smartVocabularyBrands },
+        json: { value: next },
+      });
+      void queryClient.invalidateQueries({ queryKey: SETTINGS_QUERY_KEY });
+    } catch {
+      // ignore
+    }
+  }, [smartBrandsEnabled, queryClient]);
+
+  useEffect(() => {
+    return window.api?.onDictionaryLearned?.(() => {
+      void invalidate();
+    });
+  }, [invalidate]);
 
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -234,7 +259,21 @@ export default function VocabularyPage(): React.JSX.Element {
     <div className="flex h-full min-h-0 flex-col">
       <DragSpacer />
       <div className="responsive-page-scroll flex-1 overflow-auto">
-        <PageHeader title={t("vocabulary.title")} />
+        <PageHeader
+          title={t("vocabulary.title")}
+          action={
+            <Button
+              variant={smartBrandsEnabled ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => void toggleSmartBrands()}
+              title="Automatically boost common tech and brand names like Claude, Wispr Flow, and GitHub"
+            >
+              {smartBrandsEnabled
+                ? "Smart brand spellings: On"
+                : "Smart brand spellings: Off"}
+            </Button>
+          }
+        />
 
         {isEmpty && !showForm ? (
           <EmptyState
@@ -430,21 +469,26 @@ export default function VocabularyPage(): React.JSX.Element {
 function PageHeader({
   title,
   subtitle,
+  action,
 }: {
   title: string;
   subtitle?: string;
+  action?: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="mb-7">
-      <h1 className="serif text-foreground m-0 text-[48px] font-normal leading-[0.95] tracking-[-0.025em]">
-        <span className="serif-italic text-primary">{title}</span>
-        <span>. </span>
-      </h1>
-      {subtitle && (
-        <p className="text-muted-foreground mt-2.5 max-w-[580px] text-[14px] leading-[1.5]">
-          {subtitle}
-        </p>
-      )}
+    <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h1 className="serif text-foreground m-0 text-[48px] font-normal leading-[0.95] tracking-[-0.025em]">
+          <span className="serif-italic text-primary">{title}</span>
+          <span>. </span>
+        </h1>
+        {subtitle && (
+          <p className="text-muted-foreground mt-2.5 max-w-[580px] text-[14px] leading-[1.5]">
+            {subtitle}
+          </p>
+        )}
+      </div>
+      {action}
     </div>
   );
 }

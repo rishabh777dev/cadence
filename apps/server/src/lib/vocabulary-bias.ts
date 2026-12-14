@@ -193,12 +193,13 @@ export function resolveAsrVocabularyBias(
   providerId: string,
   modelId: string,
   streaming = false,
+  options?: { appContext?: string | null; includeSmartTerms?: boolean },
 ): AsrVocabularyBias | null {
   const entries = loadVocabularyEntries();
   return buildAsrVocabularyBias(
     providerId,
     modelId,
-    loadAsrBiasTerms(entries),
+    loadAsrBiasTerms(entries, options),
     streaming,
     buildVocabularyNoteText(entries),
   );

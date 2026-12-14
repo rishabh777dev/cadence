@@ -53,6 +53,7 @@ import { createHookApi } from "./plugins/pipeline.js";
 import { capture, captureException } from "./posthog.js";
 import { createChatModel, getDefaultModels } from "./providers.js";
 import { getSessionToken } from "./sessions.js";
+import { getCleanupVocabularyHints } from "./vocabulary.js";
 
 const log = createAppLogger("post-process");
 
@@ -481,6 +482,7 @@ export async function postProcess(
         // documented consume/abort semantics of skipping every later stage).
         cleanedText = normalizedRawText;
       } else {
+        const vocabularyHints = getCleanupVocabularyHints(appContext);
         const { system, prompt } = buildRewritePrompt(normalizedRawText, {
           language: options.language,
           intensity,
@@ -496,6 +498,7 @@ export async function postProcess(
           developerTone,
           developerTags,
           overallTone,
+          vocabularyHints,
         });
         const pluginSystem =
           promptHook.system.length > 0

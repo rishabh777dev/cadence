@@ -2,11 +2,13 @@
   dictionarySchema,
   exportSchema,
   importDictionarySchema,
+  learnCorrectionSchema,
   querySchema,
   updateDictionarySchema,
 } from "@cadence-voice/validations";
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
+import { learnFromCorrection } from "../lib/correction-learner.js";
 import { getDb } from "../lib/db.js";
 import { invalidateDictionaryCache } from "../lib/dictionary-replacements.js";
 
@@ -193,6 +195,12 @@ const dictionary = new Hono()
     }
 
     return c.json({ imported, skipped });
+  })
+  .post("/learn-correction", zValidator("json", learnCorrectionSchema), (c) => {
+    const db = getDb();
+    const body = c.req.valid("json");
+    const result = learnFromCorrection(db, body);
+    return c.json(result);
   });
 
 export default dictionary;

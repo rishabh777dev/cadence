@@ -52,7 +52,10 @@ export class CadenceCloudTranscriptionProvider
       audio: opts.audio,
       language: opts.language,
       mode: "raw",
-      vocabulary: getCloudVocabularyBias(),
+      vocabulary: getCloudVocabularyBias({
+        appContext: opts.appContext,
+        includeSmartTerms: true,
+      }),
     });
     return {
       text: data.raw || "",

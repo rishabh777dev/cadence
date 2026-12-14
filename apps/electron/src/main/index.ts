@@ -91,6 +91,12 @@ import { bearerAuthHeaders } from "../shared/server-auth";
 import { SETTINGS_KEYS } from "../shared/settings-keys";
 import { AudioPlaybackController } from "./audio-control/controller";
 import { recoverDuckedVolumeFromCrash } from "./audio-control/volume-ducker";
+import {
+  clearPendingCorrectionWatch,
+  flushPendingCorrectionWatch,
+  schedulePostPasteCorrectionWatch,
+  type WatchCallbacks,
+} from "./correction-watcher";
 import { HotkeyRecorder } from "./hotkey-recorder";
 import { normalizeAccelerator } from "./hotkey-utils";
 import { NativeKeyListener } from "./key-listener";
@@ -1425,10 +1431,83 @@ const HIDE_PILL_FOCUS_SETTLE_MS: Record<string, number> = {
  * in this process anymore. Emits the `outputDelivered` event (relayed to the
  * server's `event` hook sink) with whatever mode was ultimately used.
  */
+function parseAppNameFromContext(
+  rawContext: string | null | undefined,
+): string {
+  if (!rawContext) return "";
+  try {
+    const parsed = JSON.parse(rawContext) as { app?: unknown };
+    if (typeof parsed.app === "string") return parsed.app;
+  } catch {
+    // Plain text fallback
+  }
+  return "";
+}
+
+async function getCurrentFrontmostAppName(): Promise<string> {
+  let payload: string | null = null;
+  if (process.platform === "darwin") {
+    payload = await getMacFrontmostApp();
+  } else if (process.platform === "win32") {
+    payload = await getWindowsFrontmostApp();
+  } else if (process.platform === "linux") {
+    payload = await getLinuxFrontmostApp();
+  }
+  return parseAppNameFromContext(payload);
+}
+
+const correctionWatchCallbacks: WatchCallbacks = {
+  getCurrentAppName: getCurrentFrontmostAppName,
+  submitLearnCorrection: async (originalText, editedText) => {
+    try {
+      const res = await serverClient().api.dictionary["learn-correction"].$post(
+        {
+          json: { originalText, editedText },
+        },
+        { init: { signal: AbortSignal.timeout(SERVER_SETTING_TIMEOUT_MS) } },
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        dictionaryAdded?: unknown[];
+        vocabularyAdded?: unknown[];
+        promotedFromCandidates?: unknown[];
+      };
+      if (
+        (data.dictionaryAdded?.length ?? 0) > 0 ||
+        (data.vocabularyAdded?.length ?? 0) > 0 ||
+        (data.promotedFromCandidates?.length ?? 0) > 0
+      ) {
+        mainWindow?.webContents.send("dictionary:learned");
+        settingsWindow?.webContents.send("dictionary:learned");
+      }
+    } catch {
+      // Ignore network/timeout errors during passive correction learning.
+    }
+  },
+};
+
+function maybeWatchPastedOutput(
+  text: string,
+  appContext?: string | null,
+): void {
+  void (async () => {
+    const settings = await getServerSettings();
+    const enabled = settings?.[SETTINGS_KEYS.autoLearnCorrections] !== "false";
+    if (!enabled) return;
+    const appName =
+      parseAppNameFromContext(appContext) ||
+      (await getCurrentFrontmostAppName());
+    schedulePostPasteCorrectionWatch(
+      { text, appName, enabled },
+      correctionWatchCallbacks,
+    );
+  })().catch(() => {});
+}
+
 async function deliverOutput(
   text: string,
   mode: typeof OutputMode.Paste | typeof OutputMode.Clipboard,
-  options?: { appendSpace?: boolean },
+  options?: { appendSpace?: boolean; appContext?: string | null },
 ): Promise<void> {
   if (!text.trim()) {
     relayServerEvent({
@@ -1438,6 +1517,8 @@ async function deliverOutput(
     });
     return;
   }
+
+  clearPendingCorrectionWatch();
 
   try {
     if (mode === OutputMode.Paste) {
@@ -1487,6 +1568,10 @@ async function deliverOutput(
     text,
     mode,
   });
+
+  if (mode === OutputMode.Paste) {
+    maybeWatchPastedOutput(text, options?.appContext);
+  }
 }
 
 function resetOnboarding(): void {
@@ -2055,10 +2140,13 @@ if (!gotTheLock) {
       async (
         _event,
         text: string,
-        _appContext?: string | null,
+        appContext?: string | null,
         options?: { appendSpace?: boolean },
       ) => {
-        await deliverOutput(text, OutputMode.Paste, options);
+        await deliverOutput(text, OutputMode.Paste, {
+          ...options,
+          appContext,
+        });
       },
     );
 
@@ -2954,6 +3042,7 @@ function hotkeyModeFromSettings(
 }
 
 function sendHotkeyDown(): void {
+  void flushPendingCorrectionWatch(correctionWatchCallbacks);
   hotkeyLog.info(
     `sendHotkeyDown triggered, showing pill (mainWindow=${!!mainWindow})`,
   );
@@ -3285,6 +3374,7 @@ let magicEditCapturePromise: Promise<void> | null = null;
 
 function sendMagicEditDown(): void {
   if (hotkeyPressed || magicEditPressed) return;
+  void flushPendingCorrectionWatch(correctionWatchCallbacks);
   magicEditPressed = true;
   if (hotkeyActivationMode !== "toggle") {
     armMagicEditStuckWatchdog();

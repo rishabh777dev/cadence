@@ -1,6 +1,11 @@
 ﻿import { createAppLogger } from "@cadence-voice/utils";
-import { getDb } from "./db.js";
+import { parseCleanupDeveloperTags } from "@cadence-voice/validations";
+import { getDb, readSetting } from "./db.js";
 import { loadDictionaryKeys } from "./dictionary-replacements.js";
+import {
+  extractContextVocabularyTerms,
+  SMART_BRAND_AND_TECH_TERMS,
+} from "./smart-vocabulary.js";
 
 const log = createAppLogger("vocabulary");
 
@@ -58,22 +63,43 @@ export function buildVocabularyNoteText(
 
 const DICTIONARY_BIAS_KEY_MAX_CHARS = 48;
 const DICTIONARY_BIAS_MAX_TERMS = 50;
+const CLEANUP_HINT_MAX_TERMS = 28;
+
+export function isSmartVocabularyBrandsEnabled(): boolean {
+  return readSetting("smart_vocabulary_brands") !== "false";
+}
+
+function safeDeveloperTags(): string[] {
+  try {
+    return parseCleanupDeveloperTags(readSetting("cleanup_developer_tags"));
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Merge explicit vocabulary terms (highest priority) with short dictionary
- * trigger keys so STT recognizes voice shortcuts reliably on first pass.
+ * trigger keys, screenshot-free active window/repo context terms, and curated
+ * brand/tech terms so STT recognizes technical names and user corrections cleanly.
  */
-export function loadAsrBiasTerms(vocabEntries: VocabularyEntry[]): string[] {
+export function loadAsrBiasTerms(
+  vocabEntries: VocabularyEntry[],
+  options?: { appContext?: string | null; includeSmartTerms?: boolean },
+): string[] {
   const seen = new Set<string>();
   const terms: string[] = [];
 
-  for (const entry of vocabEntries) {
-    const t = entry.term.trim();
-    if (!t) continue;
+  const pushTerm = (raw: string): void => {
+    const t = raw.trim();
+    if (!t) return;
     const lower = t.toLowerCase();
-    if (seen.has(lower)) continue;
+    if (seen.has(lower)) return;
     seen.add(lower);
     terms.push(t);
+  };
+
+  for (const entry of vocabEntries) {
+    pushTerm(entry.term);
   }
 
   let dictKeys: string[] = [];
@@ -95,7 +121,60 @@ export function loadAsrBiasTerms(vocabEntries: VocabularyEntry[]): string[] {
     addedDict++;
   }
 
+  if (options?.includeSmartTerms) {
+    for (const ctxTerm of extractContextVocabularyTerms(
+      options.appContext ?? null,
+      safeDeveloperTags(),
+    )) {
+      pushTerm(ctxTerm);
+    }
+
+    if (isSmartVocabularyBrandsEnabled()) {
+      for (const brand of SMART_BRAND_AND_TECH_TERMS) {
+        pushTerm(brand);
+      }
+    }
+  }
+
   return terms;
+}
+
+/**
+ * Compact priority list of proper nouns, brands, and user vocabulary passed to
+ * LLM cleanup so phonetic misses (e.g. "whisper flow", "cloud code") are
+ * corrected consistently alongside formatting.
+ */
+export function getCleanupVocabularyHints(
+  appContext?: string | null,
+): string[] {
+  const seen = new Set<string>();
+  const hints: string[] = [];
+
+  const pushHint = (raw: string): void => {
+    if (hints.length >= CLEANUP_HINT_MAX_TERMS) return;
+    const t = raw.trim();
+    if (t.length < 2 || t.length > 48) return;
+    const lower = t.toLowerCase();
+    if (seen.has(lower)) return;
+    seen.add(lower);
+    hints.push(t);
+  };
+
+  for (const entry of loadVocabularyEntries()) {
+    pushHint(entry.term);
+  }
+  for (const ctxTerm of extractContextVocabularyTerms(
+    appContext ?? null,
+    safeDeveloperTags(),
+  )) {
+    pushHint(ctxTerm);
+  }
+  if (isSmartVocabularyBrandsEnabled()) {
+    for (const brand of SMART_BRAND_AND_TECH_TERMS) {
+      pushHint(brand);
+    }
+  }
+  return hints;
 }
 
 /**
@@ -114,9 +193,12 @@ export interface CloudVocabularyBias {
  * batch transcription path. Returns `undefined` when there is nothing to send
  * so callers can omit the field entirely.
  */
-export function getCloudVocabularyBias(): CloudVocabularyBias | undefined {
+export function getCloudVocabularyBias(options?: {
+  appContext?: string | null;
+  includeSmartTerms?: boolean;
+}): CloudVocabularyBias | undefined {
   const entries = loadVocabularyEntries();
-  const terms = loadAsrBiasTerms(entries);
+  const terms = loadAsrBiasTerms(entries, options);
   if (terms.length === 0) return undefined;
   const text = buildVocabularyNoteText(entries);
   return { terms, ...(text ? { text } : {}) };

@@ -296,7 +296,10 @@ const transcribeRoute = new Hono().post("/", async (c) => {
         // so the override behaves the same regardless of provider.
         const vocabulary = beforeTranscribeOutput.bias
           ? { terms: beforeTranscribeOutput.bias }
-          : getCloudVocabularyBias();
+          : getCloudVocabularyBias({
+              appContext: rawAppContext,
+              includeSmartTerms: true,
+            });
         const result = await transcribeWithFreestyleCloud({
           token: apiKey,
           audio: audioData,
@@ -457,7 +460,10 @@ const transcribeRoute = new Hono().post("/", async (c) => {
               voiceModel,
               beforeTranscribeOutput.bias,
             )
-          : resolveAsrVocabularyBias(voiceProvider, voiceModel);
+          : resolveAsrVocabularyBias(voiceProvider, voiceModel, false, {
+              appContext: rawAppContext,
+              includeSmartTerms: true,
+            });
         log.debug(`bias=${JSON.stringify(bias)}`);
         const t0 = Date.now();
         const result = await provider.transcribe({

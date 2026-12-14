@@ -90,6 +90,11 @@ function compileMacOS() {
       src: "macos-media-control.swift",
       frameworks: ["AppKit", "Foundation"],
     },
+    {
+      name: "macos-focused-text",
+      src: "macos-focused-text.swift",
+      frameworks: ["Cocoa", "ApplicationServices"],
+    },
   ];
 
   for (const bin of binaries) {
@@ -139,33 +144,50 @@ function compileWindows() {
       src: "windows-frontmost-app.c",
       libs: ["user32.lib", "kernel32.lib"],
     },
+    {
+      name: "windows-focused-text.exe",
+      src: "windows-focused-text.cs",
+      csRefs: ["UIAutomationClient.dll", "UIAutomationTypes.dll"],
+    },
   ];
 
   for (const bin of binaries) {
     console.log(`  Compiling ${bin.name}...`);
     const src = join(NATIVE_DIR, bin.src);
     const out = join(outputDir, bin.name);
+    let ok = false;
 
-    // Try MSVC first (cl.exe), fall back to gcc (MinGW)
-    const clArgs = ["/O2", src, `/Fe:${out}`, ...bin.libs];
-    let ok = run("cl", clArgs);
+    if (bin.src.endsWith(".c")) {
+      // Try MSVC first (cl.exe), fall back to gcc (MinGW)
+      const clArgs = ["/O2", src, `/Fe:${out}`, ...(bin.libs ?? [])];
+      ok = run("cl", clArgs);
 
-    if (!ok) {
-      console.log("  MSVC not found, trying MinGW gcc...");
-      const gccLibs = bin.libs.map((l) => `-l${l.replace(".lib", "")}`);
-      ok = run("gcc", ["-O2", "-static-libgcc", src, "-o", out, ...gccLibs]);
+      if (!ok) {
+        console.log("  MSVC not found, trying MinGW gcc...");
+        const gccLibs = (bin.libs ?? []).map(
+          (l) => `-l${l.replace(".lib", "")}`,
+        );
+        ok = run("gcc", ["-O2", "-static-libgcc", src, "-o", out, ...gccLibs]);
+      }
     }
 
     if (!ok) {
-      const csSrc = src.replace(/\.c$/, ".cs");
+      const csSrc = bin.src.endsWith(".cs") ? src : src.replace(/\.c$/, ".cs");
       const cscPath =
         "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe";
       if (existsSync(csSrc) && existsSync(cscPath)) {
         console.log("  Trying Windows .NET csc.exe...");
+        const refArgs = (bin.csRefs ?? []).map((r) => `/reference:${r}`);
+        const libArgs =
+          bin.csRefs && bin.csRefs.length > 0
+            ? ["/lib:C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\WPF"]
+            : [];
         ok = run(cscPath, [
           "/nologo",
-          "/optimize",
+          "/optimize+",
           "/target:exe",
+          ...libArgs,
+          ...refArgs,
           `/out:${out}`,
           csSrc,
         ]);

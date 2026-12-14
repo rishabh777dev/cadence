@@ -25,6 +25,13 @@ export const importDictionarySchema = z
   .array(z.object({ key: z.string(), value: z.string() }))
   .max(DICTIONARY_IMPORT_MAX, "Too many dictionary entries");
 
+export const learnCorrectionSchema = z.object({
+  originalText: z.string().min(1).max(DICTIONARY_VALUE_MAX),
+  editedText: z.string().min(1).max(DICTIONARY_VALUE_MAX),
+  forceDictionary: z.boolean().optional(),
+});
+
 export type DictionaryInput = z.infer<typeof dictionarySchema>;
 export type UpdateDictionaryInput = z.infer<typeof updateDictionarySchema>;
 export type ImportDictionaryInput = z.infer<typeof importDictionarySchema>;
+export type LearnCorrectionInput = z.infer<typeof learnCorrectionSchema>;
