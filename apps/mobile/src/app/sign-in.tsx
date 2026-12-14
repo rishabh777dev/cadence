@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { CadenceMark } from "@/components/cadence-mark";
+import { GlassSurface } from "@/components/glass";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { Fonts, Radius, Spacing } from "@/constants/theme";
@@ -140,42 +141,50 @@ export default function SignInScreen() {
               </ThemedText>
             </View>
 
-            {/* 2. Auth Form Toggle */}
-            <View
-              style={[
-                styles.toggleContainer,
-                { backgroundColor: theme.secondary, borderColor: theme.border },
-              ]}
+            {/* 2. Auth Form Toggle in Liquid Glass */}
+            <GlassSurface
+              variant="card"
+              borderRadius={Radius.full}
+              style={styles.toggleContainer}
             >
               <Pressable
                 onPress={() => {
                   setMode("signin");
                   setError("");
                 }}
-                style={[
-                  styles.toggleTab,
-                  mode === "signin"
-                    ? { backgroundColor: theme.card, shadowColor: "#000" }
-                    : null,
-                ]}
+                style={styles.toggleTab}
               >
-                <ThemedText
-                  style={[
-                    styles.toggleTabText,
-                    {
-                      color:
-                        mode === "signin"
-                          ? theme.foreground
-                          : theme.mutedForeground,
-                      fontFamily:
-                        mode === "signin"
-                          ? Fonts.sansSemiBold
-                          : Fonts.sansMedium,
-                    },
-                  ]}
-                >
-                  Sign In
-                </ThemedText>
+                {mode === "signin" ? (
+                  <GlassSurface
+                    variant="activePill"
+                    borderRadius={Radius.full}
+                    style={styles.toggleTabInner}
+                  >
+                    <ThemedText
+                      style={[
+                        styles.toggleTabText,
+                        {
+                          color: theme.foreground,
+                          fontFamily: Fonts.sansSemiBold,
+                        },
+                      ]}
+                    >
+                      Sign In
+                    </ThemedText>
+                  </GlassSurface>
+                ) : (
+                  <ThemedText
+                    style={[
+                      styles.toggleTabText,
+                      {
+                        color: theme.mutedForeground,
+                        fontFamily: Fonts.sansMedium,
+                      },
+                    ]}
+                  >
+                    Sign In
+                  </ThemedText>
+                )}
               </Pressable>
 
               <Pressable
@@ -183,32 +192,41 @@ export default function SignInScreen() {
                   setMode("signup");
                   setError("");
                 }}
-                style={[
-                  styles.toggleTab,
-                  mode === "signup"
-                    ? { backgroundColor: theme.card, shadowColor: "#000" }
-                    : null,
-                ]}
+                style={styles.toggleTab}
               >
-                <ThemedText
-                  style={[
-                    styles.toggleTabText,
-                    {
-                      color:
-                        mode === "signup"
-                          ? theme.foreground
-                          : theme.mutedForeground,
-                      fontFamily:
-                        mode === "signup"
-                          ? Fonts.sansSemiBold
-                          : Fonts.sansMedium,
-                    },
-                  ]}
-                >
-                  Create Account
-                </ThemedText>
+                {mode === "signup" ? (
+                  <GlassSurface
+                    variant="activePill"
+                    borderRadius={Radius.full}
+                    style={styles.toggleTabInner}
+                  >
+                    <ThemedText
+                      style={[
+                        styles.toggleTabText,
+                        {
+                          color: theme.foreground,
+                          fontFamily: Fonts.sansSemiBold,
+                        },
+                      ]}
+                    >
+                      Create Account
+                    </ThemedText>
+                  </GlassSurface>
+                ) : (
+                  <ThemedText
+                    style={[
+                      styles.toggleTabText,
+                      {
+                        color: theme.mutedForeground,
+                        fontFamily: Fonts.sansMedium,
+                      },
+                    ]}
+                  >
+                    Create Account
+                  </ThemedText>
+                )}
               </Pressable>
-            </View>
+            </GlassSurface>
 
             {/* Error banner */}
             {error ? (
@@ -425,15 +443,17 @@ const styles = StyleSheet.create({
   },
   toggleContainer: {
     flexDirection: "row",
-    borderRadius: Radius.lg,
-    padding: 3,
-    borderWidth: 1,
+    padding: 4,
     marginBottom: Spacing.three,
   },
   toggleTab: {
     flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  toggleTabInner: {
+    width: "100%",
     paddingVertical: Spacing.two,
-    borderRadius: Radius.md,
     alignItems: "center",
     justifyContent: "center",
   },

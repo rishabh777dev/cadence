@@ -6,11 +6,13 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Edit2,
   FileText,
   Mic,
   RotateCcw,
+  Sigma,
   Sliders,
-  Sparkles,
+  Trash2,
   X,
   Zap,
 } from "lucide-react-native";
@@ -29,7 +31,10 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { AgenticKeyboard } from "@/components/agentic-keyboard";
+import { GlassSurface } from "@/components/glass";
 import { HeaderActions } from "@/components/header-actions";
+import { SigmaRepelMark } from "@/components/sigma-repel";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { Fonts, Radius, Spacing } from "@/constants/theme";
@@ -37,6 +42,7 @@ import { useTheme } from "@/hooks/use-theme";
 import { directTranscribe } from "@/lib/audio/direct-transcribe";
 import { useRecorder } from "@/lib/audio/recorder";
 import { executeDirectLLM } from "@/lib/direct-llm";
+import { useHistory } from "@/lib/history";
 import {
   ALL_PROVIDERS,
   getSecureApiKey,
@@ -51,9 +57,36 @@ const SAMPLE_TEXTS = {
     "meeting notes 10am: alex says design system is 80% done. still need mobile pill widget and magic edit tab. sarah working on cloud auth sync. target release next tuesday.",
 };
 
+const CHAT_SCENARIOS = [
+  {
+    id: "domain",
+    title: "Domain Setup",
+    context:
+      "Hey Alex, what are our next steps after buying the domain, and when can we jump on a call?",
+    sender: "Alex (Product Lead)",
+    app: "Slack #product",
+  },
+  {
+    id: "sprint",
+    title: "Sprint Planning",
+    context:
+      "Can you send over the sprint milestone checklist and verify if the team is free to meet Thursday afternoon?",
+    sender: "Sarah (Engineering)",
+    app: "iMessage",
+  },
+  {
+    id: "client",
+    title: "Client Onboarding",
+    context:
+      "Do you have the checklist for client onboarding ready? Let me know when you have 15 mins to sync.",
+    sender: "Marcus (Operations)",
+    app: "WhatsApp",
+  },
+];
+
 const PROMPT_CHIPS = [
   { id: "concise", label: "Make it concise", icon: Zap },
-  { id: "polish", label: "Polish grammar & tone", icon: Sparkles },
+  { id: "polish", label: "Polish grammar & tone", icon: Sigma },
   { id: "bullets", label: "Turn into bullet points", icon: FileText },
   { id: "professional", label: "Professional email", icon: ArrowRight },
 ];
@@ -64,6 +97,7 @@ export default function MagicEditScreen() {
 
   const {
     provider: defaultVoiceProvider,
+    voiceModel,
     magicEditLlmProvider,
     magicEditLlmModel,
     cleanupProvider,
@@ -73,7 +107,19 @@ export default function MagicEditScreen() {
     setMagicEditLlmProvider,
     setMagicEditLlmModel,
   } = useModelConfig();
+  const { addHistory } = useHistory();
 
+  // Mode: "keyboard" (Agentic Keyboard Canvas) vs "rewrite" (Classic Document Rewrite)
+  const [viewMode, setViewMode] = useState<"keyboard" | "rewrite">("keyboard");
+
+  // Agentic Keyboard State
+  const [selectedScenarioIndex, setSelectedScenarioIndex] = useState(0);
+  const [chatContext, setChatContext] = useState(CHAT_SCENARIOS[0].context);
+  const [editingContext, setEditingContext] = useState(false);
+  const [composedMessage, setComposedMessage] = useState("");
+  const [copiedComposer, setCopiedComposer] = useState(false);
+
+  // Document Rewrite State
   const [sourceText, setSourceText] = useState(SAMPLE_TEXTS.email);
   const [instruction, setInstruction] = useState("");
   const [resultText, setResultText] = useState("");
@@ -98,24 +144,36 @@ export default function MagicEditScreen() {
     return "groq";
   }, [magicEditLlmProvider, cleanupProvider]);
 
-  const resolvedModel: string = useMemo(() => {
-    if (magicEditLlmModel) return magicEditLlmModel;
-    if (cleanupModel && cleanupModel !== "off") return cleanupModel;
-    return "llama-3.1-8b-instant";
-  }, [magicEditLlmModel, cleanupModel]);
-
   const providerMeta = useMemo(
     () =>
       ALL_PROVIDERS.find((p) => p.id === resolvedProvider) || ALL_PROVIDERS[0],
     [resolvedProvider],
   );
 
+  const resolvedModel: string = useMemo(() => {
+    if (magicEditLlmModel) return magicEditLlmModel;
+    if (
+      (magicEditLlmProvider === "auto" ||
+        magicEditLlmProvider === cleanupProvider) &&
+      cleanupModel &&
+      cleanupModel !== "off"
+    ) {
+      return cleanupModel;
+    }
+    return providerMeta.defaultLlmModel || "llama-3.1-8b-instant";
+  }, [
+    magicEditLlmModel,
+    magicEditLlmProvider,
+    cleanupProvider,
+    cleanupModel,
+    providerMeta,
+  ]);
+
   const recorder = useRecorder({});
 
-  // Spoken voice instruction recording
+  // Spoken voice instruction recording for document rewrite
   const handleToggleVoiceInstruction = async () => {
     if (recordingVoice) {
-      // Stop recording and transcribe
       setRecordingVoice(false);
       try {
         const fileUri = await recorder.stop();
@@ -124,7 +182,7 @@ export default function MagicEditScreen() {
           return;
         }
 
-        const voiceProv = defaultVoiceProvider === "openai" ? "openai" : "groq";
+        const voiceProv = defaultVoiceProvider || "groq";
         const key = await getSecureApiKey(voiceProv);
 
         if (!key) {
@@ -145,6 +203,7 @@ export default function MagicEditScreen() {
         const res = await directTranscribe({
           fileUri,
           provider: voiceProv,
+          model: voiceModel,
           apiKey: key,
         });
 
@@ -161,7 +220,6 @@ export default function MagicEditScreen() {
         );
       }
     } else {
-      // Start recording
       try {
         await recorder.start();
         setRecordingVoice(true);
@@ -238,6 +296,11 @@ CRITICAL RULES:
         provider: resolvedProvider.toUpperCase(),
         model: resolvedModel,
       });
+      addHistory(transformed, 0, {
+        instruction: effectiveInstruction,
+        sourceText: sourceText.trim() || undefined,
+        type: sourceText.trim() ? "magic-edit" : "magic-generate",
+      });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (err) {
       console.error("[Magic Edit Error]", err);
@@ -255,6 +318,7 @@ CRITICAL RULES:
     resolvedModel,
     customServerUrl,
     router,
+    addHistory,
   ]);
 
   const copyResult = useCallback(async () => {
@@ -265,373 +329,764 @@ CRITICAL RULES:
     setTimeout(() => setCopied(false), 1800);
   }, [resultText]);
 
+  const copyComposerText = useCallback(async () => {
+    if (!composedMessage) return;
+    await Clipboard.setStringAsync(composedMessage);
+    setCopiedComposer(true);
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setTimeout(() => setCopiedComposer(false), 1800);
+  }, [composedMessage]);
+
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea} edges={["top"]}>
-        {/* Top Header */}
+        {/* Top Header with Sigma Repel Mark */}
         <View style={styles.header}>
           <View style={styles.brandRow}>
-            <Sparkles color={theme.primary} size={24} />
+            <SigmaRepelMark color={theme.primary} size={26} repelLevel={0.7} />
             <ThemedText type="title" style={styles.title}>
-              Magic Edit
+              Agentic Edit
             </ThemedText>
           </View>
           <HeaderActions />
         </View>
 
-        {/* Model Selector Pill */}
-        <View style={styles.modelPillContainer}>
-          <Pressable
-            onPress={() => setShowModelPicker(true)}
-            style={[
-              styles.modelPill,
-              {
-                backgroundColor: theme.secondary,
-                borderColor: theme.border,
-              },
-            ]}
+        {/* View Mode Segmented Switcher in Liquid Glass */}
+        <View style={styles.modeSwitcherContainer}>
+          <GlassSurface
+            variant="card"
+            borderRadius={Radius.full}
+            style={styles.segmentedTrack}
           >
-            <ThemedText style={styles.modelPillIcon}>
-              {providerMeta.icon}
-            </ThemedText>
-            <ThemedText style={styles.modelPillText} numberOfLines={1}>
-              {providerMeta.name}: {resolvedModel}
-            </ThemedText>
-            <ChevronDown size={14} color={theme.mutedForeground} />
-          </Pressable>
+            <Pressable
+              onPress={() => {
+                setViewMode("keyboard");
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              }}
+              style={styles.segmentTabWrap}
+            >
+              {viewMode === "keyboard" ? (
+                <GlassSurface
+                  variant="activePill"
+                  borderRadius={Radius.full}
+                  style={styles.segmentTab}
+                >
+                  <Sigma size={14} color={theme.foreground} />
+                  <ThemedText
+                    style={[
+                      styles.segmentTabText,
+                      { color: theme.foreground, fontWeight: "700" },
+                    ]}
+                  >
+                    Agentic Keyboard
+                  </ThemedText>
+                </GlassSurface>
+              ) : (
+                <View style={styles.segmentTab}>
+                  <Sigma size={14} color={theme.mutedForeground} />
+                  <ThemedText
+                    style={[
+                      styles.segmentTabText,
+                      { color: theme.mutedForeground, fontWeight: "500" },
+                    ]}
+                  >
+                    Agentic Keyboard
+                  </ThemedText>
+                </View>
+              )}
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                setViewMode("rewrite");
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              }}
+              style={styles.segmentTabWrap}
+            >
+              {viewMode === "rewrite" ? (
+                <GlassSurface
+                  variant="activePill"
+                  borderRadius={Radius.full}
+                  style={styles.segmentTab}
+                >
+                  <FileText size={14} color={theme.foreground} />
+                  <ThemedText
+                    style={[
+                      styles.segmentTabText,
+                      { color: theme.foreground, fontWeight: "700" },
+                    ]}
+                  >
+                    Document Rewrite
+                  </ThemedText>
+                </GlassSurface>
+              ) : (
+                <View style={styles.segmentTab}>
+                  <FileText size={14} color={theme.mutedForeground} />
+                  <ThemedText
+                    style={[
+                      styles.segmentTabText,
+                      { color: theme.mutedForeground, fontWeight: "500" },
+                    ]}
+                  >
+                    Document Rewrite
+                  </ThemedText>
+                </View>
+              )}
+            </Pressable>
+          </GlassSurface>
         </View>
 
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={{ flex: 1 }}
-        >
-          <ScrollView
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
+        {/* ═══════════════ VIEW A: AGENTIC KEYBOARD CANVAS ═══════════════ */}
+        {viewMode === "keyboard" ? (
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            style={styles.keyboardModeContainer}
           >
-            {/* Display Hero Title */}
-            <View style={styles.heroSection}>
-              <ThemedText type="eyebrow" themeColor="mutedForeground">
-                AI VOICE REWRITE
-              </ThemedText>
-              <ThemedText type="display" style={styles.heroHeadline}>
-                speak &
-                <ThemedText type="displayItalic" themeColor="primary">
-                  {" "}
-                  transform
-                </ThemedText>
-                .
-              </ThemedText>
-              <ThemedText
-                themeColor="mutedForeground"
-                style={styles.heroSubtitle}
-              >
-                Select or paste any text, speak what to change, and Cadence AI
-                executes in-place rewrites.
-              </ThemedText>
-            </View>
-
-            {/* Source Text Input Card */}
-            <View
-              style={[
-                styles.card,
-                {
-                  borderColor: theme.cardRing,
-                  backgroundColor: theme.card,
-                },
-              ]}
+            <ScrollView
+              contentContainerStyle={styles.keyboardScrollContent}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
             >
-              <View style={styles.cardHeader}>
-                <ThemedText style={styles.cardTitle}>
-                  Text to Rewrite
-                </ThemedText>
-                <View style={styles.sampleChipsRow}>
-                  <Pressable
-                    onPress={() => setSourceText(SAMPLE_TEXTS.email)}
-                    style={[styles.miniChip, { borderColor: theme.border }]}
-                  >
-                    <ThemedText style={styles.miniChipText}>
-                      Sample Email
-                    </ThemedText>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setSourceText(SAMPLE_TEXTS.notes)}
-                    style={[styles.miniChip, { borderColor: theme.border }]}
-                  >
-                    <ThemedText style={styles.miniChipText}>
-                      Sample Notes
-                    </ThemedText>
-                  </Pressable>
-                  {sourceText ? (
-                    <Pressable
-                      onPress={() => setSourceText("")}
-                      style={[styles.miniChip, { borderColor: theme.border }]}
-                    >
-                      <RotateCcw size={11} color={theme.mutedForeground} />
-                    </Pressable>
-                  ) : null}
-                </View>
-              </View>
-
-              <TextInput
-                value={sourceText}
-                onChangeText={setSourceText}
-                placeholder="Paste or type text here to transform (or leave empty to ghostwrite)…"
-                placeholderTextColor={theme.mutedForeground}
-                multiline
-                numberOfLines={4}
-                style={[
-                  styles.textArea,
-                  {
-                    color: theme.foreground,
-                    borderColor: theme.border,
-                    backgroundColor: theme.secondary,
-                  },
-                ]}
-              />
-            </View>
-
-            {/* Edit Instruction Card */}
-            <View
-              style={[
-                styles.card,
-                {
-                  borderColor: theme.cardRing,
-                  backgroundColor: theme.card,
-                },
-              ]}
-            >
-              <ThemedText style={styles.cardTitle}>
-                What should change?
-              </ThemedText>
-              <ThemedText themeColor="mutedForeground" style={styles.cardHint}>
-                Speak your command or pick a preset prompt:
-              </ThemedText>
-
-              {/* Quick Chips */}
-              <View style={styles.chipsWrap}>
-                {PROMPT_CHIPS.map((chip) => {
-                  const Icon = chip.icon;
-                  const isSelected = instruction === chip.label;
-                  return (
-                    <Pressable
-                      key={chip.id}
-                      onPress={() => setInstruction(chip.label)}
-                      style={[
-                        styles.chip,
-                        {
-                          borderColor: isSelected
-                            ? theme.primary
-                            : theme.border,
-                          backgroundColor: isSelected
-                            ? theme.accent
-                            : theme.secondary,
-                        },
-                      ]}
-                    >
-                      <Icon
-                        size={13}
-                        color={
-                          isSelected ? theme.primary : theme.mutedForeground
-                        }
-                      />
-                      <ThemedText
-                        style={[
-                          styles.chipText,
-                          {
-                            color: isSelected
-                              ? theme.primary
-                              : theme.foreground,
-                          },
-                        ]}
-                      >
-                        {chip.label}
-                      </ThemedText>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              {/* Spoken / Typed Instruction Bar */}
+              {/* Context Header Card: Simulated Chat Environment */}
               <View
                 style={[
-                  styles.instructionBar,
+                  styles.contextCard,
                   {
-                    borderColor: recordingVoice
-                      ? theme.destructive
-                      : theme.border,
-                    backgroundColor: theme.secondary,
-                  },
-                ]}
-              >
-                <TextInput
-                  value={instruction}
-                  onChangeText={setInstruction}
-                  placeholder={
-                    recordingVoice
-                      ? "Listening to voice instruction…"
-                      : "e.g. 'Make it punchy and polite'…"
-                  }
-                  placeholderTextColor={theme.mutedForeground}
-                  style={[styles.instructionInput, { color: theme.foreground }]}
-                />
-                <Pressable
-                  onPress={handleToggleVoiceInstruction}
-                  style={[
-                    styles.micBtn,
-                    {
-                      backgroundColor: recordingVoice
-                        ? theme.destructive
-                        : theme.primary,
-                    },
-                  ]}
-                >
-                  <Mic size={15} color={theme.primaryForeground} />
-                </Pressable>
-              </View>
-
-              {/* Run Action */}
-              <Pressable
-                onPress={handleRunMagicEdit}
-                disabled={loading}
-                style={({ pressed }) => [
-                  styles.runButton,
-                  {
-                    backgroundColor: theme.primary,
-                    opacity: pressed || loading ? 0.85 : 1,
-                  },
-                ]}
-              >
-                {loading ? (
-                  <ActivityIndicator color={theme.primaryForeground} />
-                ) : (
-                  <>
-                    <Sparkles size={16} color={theme.primaryForeground} />
-                    <ThemedText
-                      style={[
-                        styles.runButtonText,
-                        { color: theme.primaryForeground },
-                      ]}
-                    >
-                      Transform with Magic Edit
-                    </ThemedText>
-                  </>
-                )}
-              </Pressable>
-            </View>
-
-            {/* Output Result Card */}
-            {resultText ? (
-              <View
-                style={[
-                  styles.card,
-                  {
-                    borderColor: theme.primary,
+                    borderColor: theme.cardRing,
                     backgroundColor: theme.card,
                   },
                 ]}
               >
-                <View style={styles.cardHeader}>
-                  <View style={styles.resultBadge}>
-                    <Sparkles size={13} color={theme.primary} />
+                <View style={styles.contextHeaderRow}>
+                  <View style={styles.senderBadge}>
+                    <View
+                      style={[
+                        styles.avatarDot,
+                        { backgroundColor: theme.primary },
+                      ]}
+                    />
+                    <ThemedText style={styles.senderText}>
+                      {CHAT_SCENARIOS[selectedScenarioIndex].sender}
+                    </ThemedText>
                     <ThemedText
-                      style={[styles.resultBadgeText, { color: theme.primary }]}
+                      style={[
+                        styles.appPill,
+                        {
+                          backgroundColor: theme.secondary,
+                          color: theme.mutedForeground,
+                        },
+                      ]}
                     >
-                      Transformed Result
+                      {CHAT_SCENARIOS[selectedScenarioIndex].app}
                     </ThemedText>
                   </View>
                   <Pressable
-                    onPress={() => setShowDiff((prev) => !prev)}
-                    style={[styles.miniChip, { borderColor: theme.border }]}
+                    onPress={() => setEditingContext((prev) => !prev)}
+                    hitSlop={8}
+                    style={[
+                      styles.editContextBtn,
+                      { borderColor: theme.border },
+                    ]}
                   >
-                    <ThemedText style={styles.miniChipText}>
-                      {showDiff ? "Hide Diff" : "Show Diff"}
-                    </ThemedText>
+                    <Edit2 size={12} color={theme.mutedForeground} />
                   </Pressable>
                 </View>
 
-                {showDiff ? (
-                  <View style={styles.diffBox}>
-                    <ThemedText
-                      style={[styles.diffRaw, { color: theme.mutedForeground }]}
-                    >
-                      Before: {sourceText}
-                    </ThemedText>
-                    <View
-                      style={[
-                        styles.divider,
-                        { backgroundColor: theme.border },
-                      ]}
-                    />
-                    <ThemedText
-                      style={[styles.diffCleaned, { color: theme.foreground }]}
-                    >
-                      After: {resultText}
-                    </ThemedText>
-                  </View>
+                {/* Scenario Context Body */}
+                {editingContext ? (
+                  <TextInput
+                    value={chatContext}
+                    onChangeText={setChatContext}
+                    placeholder="Type or paste incoming conversation context..."
+                    placeholderTextColor={theme.mutedForeground}
+                    multiline
+                    style={[
+                      styles.contextTextInput,
+                      {
+                        color: theme.foreground,
+                        borderColor: theme.border,
+                        backgroundColor: theme.secondary,
+                      },
+                    ]}
+                  />
                 ) : (
-                  <ThemedText
-                    style={[styles.resultBody, { color: theme.foreground }]}
-                  >
-                    {resultText}
+                  <ThemedText style={styles.chatBubbleText}>
+                    "{chatContext}"
                   </ThemedText>
                 )}
 
-                {lastMeta ? (
-                  <ThemedText style={styles.resultMeta}>
-                    Powered by {lastMeta.provider} · {lastMeta.model}
-                  </ThemedText>
-                ) : null}
-
-                <View style={styles.resultActions}>
-                  <Pressable
-                    onPress={copyResult}
-                    style={[
-                      styles.actionBtn,
-                      { backgroundColor: theme.primary },
-                    ]}
-                  >
-                    {copied ? (
-                      <Check size={14} color={theme.primaryForeground} />
-                    ) : (
-                      <Copy size={14} color={theme.primaryForeground} />
-                    )}
-                    <ThemedText
-                      style={[
-                        styles.actionBtnText,
-                        { color: theme.primaryForeground },
-                      ]}
-                    >
-                      {copied ? "Copied" : "Copy to Clipboard"}
-                    </ThemedText>
-                  </Pressable>
+                {/* Quick Scenario Preset Selectors */}
+                <View style={styles.scenarioChipsRow}>
+                  {CHAT_SCENARIOS.map((sc, idx) => {
+                    const isSelected = selectedScenarioIndex === idx;
+                    return (
+                      <Pressable
+                        key={sc.id}
+                        onPress={() => {
+                          setSelectedScenarioIndex(idx);
+                          setChatContext(sc.context);
+                          void Haptics.impactAsync(
+                            Haptics.ImpactFeedbackStyle.Light,
+                          );
+                        }}
+                        style={[
+                          styles.scenarioChip,
+                          {
+                            borderColor: isSelected
+                              ? theme.primary
+                              : theme.border,
+                            backgroundColor: isSelected
+                              ? `${theme.primary}15`
+                              : theme.secondary,
+                          },
+                        ]}
+                      >
+                        <ThemedText
+                          style={[
+                            styles.scenarioChipText,
+                            {
+                              color: isSelected
+                                ? theme.primary
+                                : theme.mutedForeground,
+                              fontWeight: isSelected ? "700" : "500",
+                            },
+                          ]}
+                        >
+                          {sc.title}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
                 </View>
               </View>
-            ) : null}
 
-            {/* Model & Settings Footer */}
-            <Pressable
-              onPress={() => router.push("/settings/models")}
-              style={[
-                styles.settingsCard,
-                {
-                  borderColor: theme.border,
-                  backgroundColor: theme.secondary,
-                },
-              ]}
-            >
-              <View style={styles.settingsRow}>
-                <Sliders size={16} color={theme.mutedForeground} />
-                <ThemedText
-                  themeColor="mutedForeground"
-                  style={styles.settingsLabel}
-                >
-                  Configure Providers & Discover Models in Settings
-                </ThemedText>
+              {/* Host Target Input: The Composer that receives text */}
+              <View
+                style={[
+                  styles.composerCard,
+                  {
+                    backgroundColor: theme.card,
+                    borderColor: composedMessage
+                      ? theme.primary
+                      : theme.cardRing,
+                  },
+                ]}
+              >
+                <View style={styles.composerHeader}>
+                  <ThemedText style={styles.composerLabel}>
+                    Message Composer (Target Field)
+                  </ThemedText>
+                  <View style={styles.composerActions}>
+                    {composedMessage ? (
+                      <>
+                        <Pressable
+                          onPress={copyComposerText}
+                          style={[
+                            styles.composerMiniBtn,
+                            { backgroundColor: `${theme.primary}15` },
+                          ]}
+                        >
+                          {copiedComposer ? (
+                            <Check size={12} color={theme.primary} />
+                          ) : (
+                            <Copy size={12} color={theme.primary} />
+                          )}
+                          <ThemedText
+                            style={[
+                              styles.composerMiniBtnText,
+                              { color: theme.primary },
+                            ]}
+                          >
+                            {copiedComposer ? "Copied" : "Copy"}
+                          </ThemedText>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => {
+                            setComposedMessage("");
+                            void Haptics.impactAsync(
+                              Haptics.ImpactFeedbackStyle.Light,
+                            );
+                          }}
+                          style={[
+                            styles.composerMiniBtn,
+                            { backgroundColor: theme.secondary },
+                          ]}
+                        >
+                          <Trash2 size={12} color={theme.mutedForeground} />
+                        </Pressable>
+                      </>
+                    ) : null}
+                  </View>
+                </View>
+
+                <TextInput
+                  value={composedMessage}
+                  onChangeText={setComposedMessage}
+                  placeholder="Hold Spacebar to dictate or tap Σ SIGMA to draft context-aware reply…"
+                  placeholderTextColor={theme.mutedForeground}
+                  multiline
+                  style={[
+                    styles.composerInput,
+                    {
+                      color: theme.foreground,
+                      backgroundColor: theme.secondary,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                />
               </View>
-            </Pressable>
-          </ScrollView>
-        </KeyboardAvoidingView>
+
+              {/* Composio Integration Banner */}
+              <Pressable
+                onPress={() => router.push("/(app)/settings/composio" as any)}
+                style={[
+                  styles.composioBanner,
+                  {
+                    borderColor: `${theme.primary}40`,
+                    backgroundColor: `${theme.primary}10`,
+                  },
+                ]}
+              >
+                <View style={styles.composioBannerLeft}>
+                  <SigmaRepelMark
+                    size={18}
+                    color={theme.primary}
+                    repelLevel={0.6}
+                  />
+                  <View>
+                    <ThemedText
+                      style={[
+                        styles.composioBannerTitle,
+                        { color: theme.primary },
+                      ]}
+                    >
+                      Composio Workspace Tools Active
+                    </ThemedText>
+                    <ThemedText
+                      style={[
+                        styles.composioBannerSubtitle,
+                        { color: theme.mutedForeground },
+                      ]}
+                    >
+                      Notion Search · Google Calendar Free Slots · 250+ Tools
+                    </ThemedText>
+                  </View>
+                </View>
+                <ThemedText
+                  style={[
+                    styles.composioBannerAction,
+                    { color: theme.primary },
+                  ]}
+                >
+                  Manage →
+                </ThemedText>
+              </Pressable>
+
+              {/* Live Interactive Agentic Keyboard Component */}
+              <View style={styles.keyboardEmbedWrap}>
+                <ThemedText
+                  type="eyebrow"
+                  themeColor="mutedForeground"
+                  style={styles.keyboardEyebrow}
+                >
+                  LIVE AGENTIC KEYBOARD MVP
+                </ThemedText>
+                <AgenticKeyboard
+                  onInsertText={(text) => {
+                    setComposedMessage(text);
+                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  }}
+                  conversationContext={chatContext}
+                  activeText={composedMessage}
+                />
+              </View>
+            </ScrollView>
+          </KeyboardAvoidingView>
+        ) : (
+          /* ═══════════════ VIEW B: DOCUMENT REWRITE ═══════════════ */
+          <>
+            {/* Model Selector Pill */}
+            <View style={styles.modelPillContainer}>
+              <Pressable
+                onPress={() => setShowModelPicker(true)}
+                style={[
+                  styles.modelPill,
+                  {
+                    backgroundColor: theme.secondary,
+                    borderColor: theme.border,
+                  },
+                ]}
+              >
+                <ThemedText style={styles.modelPillIcon}>
+                  {providerMeta.icon}
+                </ThemedText>
+                <ThemedText style={styles.modelPillText} numberOfLines={1}>
+                  {providerMeta.name}: {resolvedModel}
+                </ThemedText>
+                <ChevronDown size={14} color={theme.mutedForeground} />
+              </Pressable>
+            </View>
+
+            <KeyboardAvoidingView
+              behavior={Platform.OS === "ios" ? "padding" : undefined}
+              style={{ flex: 1 }}
+            >
+              <ScrollView
+                contentContainerStyle={styles.scrollContent}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                {/* Hero Headline */}
+                <View style={styles.heroSection}>
+                  <ThemedText type="eyebrow" themeColor="mutedForeground">
+                    AI VOICE REWRITE
+                  </ThemedText>
+                  <ThemedText type="display" style={styles.heroHeadline}>
+                    speak &
+                    <ThemedText type="displayItalic" themeColor="primary">
+                      {" "}
+                      transform
+                    </ThemedText>
+                    .
+                  </ThemedText>
+                  <ThemedText
+                    themeColor="mutedForeground"
+                    style={styles.heroSubtitle}
+                  >
+                    Select or paste any text, speak what to change, and Cadence
+                    Sigma AI executes in-place rewrites.
+                  </ThemedText>
+                </View>
+
+                {/* Source Text Input Card */}
+                <View
+                  style={[
+                    styles.card,
+                    {
+                      borderColor: theme.cardRing,
+                      backgroundColor: theme.card,
+                    },
+                  ]}
+                >
+                  <View style={styles.cardHeader}>
+                    <ThemedText style={styles.cardTitle}>
+                      Text to Rewrite
+                    </ThemedText>
+                    <View style={styles.sampleChipsRow}>
+                      <Pressable
+                        onPress={() => setSourceText(SAMPLE_TEXTS.email)}
+                        style={[styles.miniChip, { borderColor: theme.border }]}
+                      >
+                        <ThemedText style={styles.miniChipText}>
+                          Sample Email
+                        </ThemedText>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setSourceText(SAMPLE_TEXTS.notes)}
+                        style={[styles.miniChip, { borderColor: theme.border }]}
+                      >
+                        <ThemedText style={styles.miniChipText}>
+                          Sample Notes
+                        </ThemedText>
+                      </Pressable>
+                      {sourceText ? (
+                        <Pressable
+                          onPress={() => setSourceText("")}
+                          style={[
+                            styles.miniChip,
+                            { borderColor: theme.border },
+                          ]}
+                        >
+                          <RotateCcw size={11} color={theme.mutedForeground} />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
+
+                  <TextInput
+                    value={sourceText}
+                    onChangeText={setSourceText}
+                    placeholder="Paste or type text here to transform (or leave empty to ghostwrite)…"
+                    placeholderTextColor={theme.mutedForeground}
+                    multiline
+                    numberOfLines={4}
+                    style={[
+                      styles.textArea,
+                      {
+                        color: theme.foreground,
+                        borderColor: theme.border,
+                        backgroundColor: theme.secondary,
+                      },
+                    ]}
+                  />
+                </View>
+
+                {/* Edit Instruction Card */}
+                <View
+                  style={[
+                    styles.card,
+                    {
+                      borderColor: theme.cardRing,
+                      backgroundColor: theme.card,
+                    },
+                  ]}
+                >
+                  <ThemedText style={styles.cardTitle}>
+                    What should change?
+                  </ThemedText>
+                  <ThemedText
+                    themeColor="mutedForeground"
+                    style={styles.cardHint}
+                  >
+                    Speak your command or pick a preset prompt:
+                  </ThemedText>
+
+                  {/* Quick Chips */}
+                  <View style={styles.chipsWrap}>
+                    {PROMPT_CHIPS.map((chip) => {
+                      const Icon = chip.icon;
+                      const isSelected = instruction === chip.label;
+                      return (
+                        <Pressable
+                          key={chip.id}
+                          onPress={() => setInstruction(chip.label)}
+                          style={[
+                            styles.chip,
+                            {
+                              borderColor: isSelected
+                                ? theme.primary
+                                : theme.border,
+                              backgroundColor: isSelected
+                                ? theme.accent
+                                : theme.secondary,
+                            },
+                          ]}
+                        >
+                          <Icon
+                            size={13}
+                            color={
+                              isSelected ? theme.primary : theme.mutedForeground
+                            }
+                          />
+                          <ThemedText
+                            style={[
+                              styles.chipText,
+                              {
+                                color: isSelected
+                                  ? theme.primary
+                                  : theme.foreground,
+                              },
+                            ]}
+                          >
+                            {chip.label}
+                          </ThemedText>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  {/* Spoken / Typed Instruction Bar */}
+                  <View
+                    style={[
+                      styles.instructionBar,
+                      {
+                        borderColor: recordingVoice
+                          ? theme.destructive
+                          : theme.border,
+                        backgroundColor: theme.secondary,
+                      },
+                    ]}
+                  >
+                    <TextInput
+                      value={instruction}
+                      onChangeText={setInstruction}
+                      placeholder={
+                        recordingVoice
+                          ? "Listening to voice instruction…"
+                          : "e.g. 'Make it punchy and polite'…"
+                      }
+                      placeholderTextColor={theme.mutedForeground}
+                      style={[
+                        styles.instructionInput,
+                        { color: theme.foreground },
+                      ]}
+                    />
+                    <Pressable
+                      onPress={handleToggleVoiceInstruction}
+                      style={[
+                        styles.micBtn,
+                        {
+                          backgroundColor: recordingVoice
+                            ? theme.destructive
+                            : theme.primary,
+                        },
+                      ]}
+                    >
+                      <Mic size={15} color={theme.primaryForeground} />
+                    </Pressable>
+                  </View>
+
+                  {/* Run Action with Sigma Repel Mark */}
+                  <Pressable
+                    onPress={handleRunMagicEdit}
+                    disabled={loading}
+                    style={({ pressed }) => [
+                      styles.runButton,
+                      {
+                        backgroundColor: theme.primary,
+                        opacity: pressed || loading ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    {loading ? (
+                      <ActivityIndicator color={theme.primaryForeground} />
+                    ) : (
+                      <>
+                        <SigmaRepelMark
+                          size={18}
+                          color={theme.primaryForeground}
+                          repelLevel={0.7}
+                        />
+                        <ThemedText
+                          style={[
+                            styles.runButtonText,
+                            { color: theme.primaryForeground },
+                          ]}
+                        >
+                          Transform with Sigma AI
+                        </ThemedText>
+                      </>
+                    )}
+                  </Pressable>
+                </View>
+
+                {/* Output Result Card */}
+                {resultText ? (
+                  <View
+                    style={[
+                      styles.card,
+                      {
+                        borderColor: theme.primary,
+                        backgroundColor: theme.card,
+                      },
+                    ]}
+                  >
+                    <View style={styles.cardHeader}>
+                      <View style={styles.resultBadge}>
+                        <SigmaRepelMark
+                          size={15}
+                          color={theme.primary}
+                          repelLevel={0.6}
+                        />
+                        <ThemedText
+                          style={[
+                            styles.resultBadgeText,
+                            { color: theme.primary },
+                          ]}
+                        >
+                          Transformed Result
+                        </ThemedText>
+                      </View>
+                      <Pressable
+                        onPress={() => setShowDiff((prev) => !prev)}
+                        style={[styles.miniChip, { borderColor: theme.border }]}
+                      >
+                        <ThemedText style={styles.miniChipText}>
+                          {showDiff ? "Hide Diff" : "Show Diff"}
+                        </ThemedText>
+                      </Pressable>
+                    </View>
+
+                    {showDiff ? (
+                      <View style={styles.diffBox}>
+                        <ThemedText
+                          style={[
+                            styles.diffRaw,
+                            { color: theme.mutedForeground },
+                          ]}
+                        >
+                          Before: {sourceText}
+                        </ThemedText>
+                        <View
+                          style={[
+                            styles.divider,
+                            { backgroundColor: theme.border },
+                          ]}
+                        />
+                        <ThemedText
+                          style={[
+                            styles.diffCleaned,
+                            { color: theme.foreground },
+                          ]}
+                        >
+                          After: {resultText}
+                        </ThemedText>
+                      </View>
+                    ) : (
+                      <ThemedText
+                        style={[styles.resultBody, { color: theme.foreground }]}
+                      >
+                        {resultText}
+                      </ThemedText>
+                    )}
+
+                    {lastMeta ? (
+                      <ThemedText style={styles.resultMeta}>
+                        Powered by {lastMeta.provider} · {lastMeta.model}
+                      </ThemedText>
+                    ) : null}
+
+                    <View style={styles.resultActions}>
+                      <Pressable
+                        onPress={copyResult}
+                        style={[
+                          styles.actionBtn,
+                          { backgroundColor: theme.primary },
+                        ]}
+                      >
+                        {copied ? (
+                          <Check size={14} color={theme.primaryForeground} />
+                        ) : (
+                          <Copy size={14} color={theme.primaryForeground} />
+                        )}
+                        <ThemedText
+                          style={[
+                            styles.actionBtnText,
+                            { color: theme.primaryForeground },
+                          ]}
+                        >
+                          {copied ? "Copied" : "Copy to Clipboard"}
+                        </ThemedText>
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : null}
+
+                {/* Model & Settings Footer */}
+                <Pressable
+                  onPress={() => router.push("/settings/models")}
+                  style={[
+                    styles.settingsCard,
+                    {
+                      borderColor: theme.border,
+                      backgroundColor: theme.secondary,
+                    },
+                  ]}
+                >
+                  <View style={styles.settingsRow}>
+                    <Sliders size={16} color={theme.mutedForeground} />
+                    <ThemedText
+                      themeColor="mutedForeground"
+                      style={styles.settingsLabel}
+                    >
+                      Configure Providers & Discover Models in Settings
+                    </ThemedText>
+                  </View>
+                </Pressable>
+              </ScrollView>
+            </KeyboardAvoidingView>
+          </>
+        )}
 
         {/* Model Selection Modal */}
         <Modal
@@ -652,7 +1107,7 @@ CRITICAL RULES:
             >
               <View style={styles.modalHeader}>
                 <ThemedText style={styles.modalTitle}>
-                  Select Magic Edit Model
+                  Select Sigma LLM Model
                 </ThemedText>
                 <Pressable
                   onPress={() => setShowModelPicker(false)}
@@ -755,6 +1210,194 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: "700",
   },
+  modeSwitcherContainer: {
+    paddingHorizontal: Spacing.four,
+    paddingBottom: Spacing.two,
+  },
+  segmentedTrack: {
+    flexDirection: "row",
+    padding: 4,
+    gap: 4,
+  },
+  segmentTabWrap: {
+    flex: 1,
+  },
+  segmentTab: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 8,
+  },
+  segmentTabActive: {
+    borderWidth: 1,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  segmentTabText: {
+    fontSize: 12,
+  },
+  keyboardModeContainer: {
+    flex: 1,
+  },
+  keyboardScrollContent: {
+    paddingHorizontal: Spacing.four,
+    paddingBottom: 130,
+    gap: Spacing.two,
+  },
+  contextCard: {
+    borderWidth: 1,
+    borderRadius: Radius.lg,
+    padding: Spacing.three,
+  },
+  contextHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 6,
+  },
+  senderBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  avatarDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  senderText: {
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  appPill: {
+    fontFamily: Fonts.mono,
+    fontSize: 10,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: Radius.sm,
+  },
+  editContextBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: Radius.sm,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chatBubbleText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontStyle: "italic",
+    opacity: 0.88,
+    marginBottom: 8,
+  },
+  contextTextInput: {
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    padding: Spacing.two,
+    fontSize: 12,
+    minHeight: 50,
+    marginBottom: 8,
+  },
+  scenarioChipsRow: {
+    flexDirection: "row",
+    gap: 6,
+    flexWrap: "wrap",
+  },
+  scenarioChip: {
+    borderWidth: 1,
+    borderRadius: Radius.full,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  scenarioChipText: {
+    fontFamily: Fonts.mono,
+    fontSize: 10,
+  },
+  composerCard: {
+    borderWidth: 1,
+    borderRadius: Radius.lg,
+    padding: Spacing.three,
+  },
+  composerHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 6,
+  },
+  composerLabel: {
+    fontFamily: Fonts.mono,
+    fontSize: 11,
+    fontWeight: "600",
+    opacity: 0.7,
+  },
+  composerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  composerMiniBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: Radius.sm,
+  },
+  composerMiniBtnText: {
+    fontFamily: Fonts.mono,
+    fontSize: 10,
+    fontWeight: "600",
+  },
+  composerInput: {
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    padding: Spacing.two,
+    minHeight: 64,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlignVertical: "top",
+  },
+  composioBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+  },
+  composioBannerLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flex: 1,
+  },
+  composioBannerTitle: {
+    fontFamily: Fonts.mono,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  composioBannerSubtitle: {
+    fontSize: 10,
+    opacity: 0.8,
+  },
+  composioBannerAction: {
+    fontFamily: Fonts.mono,
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  keyboardEmbedWrap: {
+    marginTop: 2,
+    gap: 6,
+  },
+  keyboardEyebrow: {
+    letterSpacing: 1,
+  },
   modelPillContainer: {
     paddingHorizontal: Spacing.four,
     paddingBottom: Spacing.two,
@@ -779,6 +1422,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: Spacing.four,
+    paddingBottom: 130,
     gap: Spacing.three,
   },
   heroSection: {

@@ -15,17 +15,20 @@ import { useTheme } from "@/hooks/use-theme";
 import { useDictation } from "@/lib/audio/use-dictation";
 import { setPendingTranscript } from "@/lib/keyboard-bridge";
 
+import { useModelConfig } from "@/lib/models";
+
 /**
- * Focused dictation screen launched by the keyboard (`freestyle://dictate`).
- * Records + streams like the main voice screen, but on the final transcript it
- * hands the text to the keyboard via the App Group and prompts the user to
- * return to where they were typing — the keyboard inserts it on reappearance.
+ * Focused dictation screen launched by the keyboard (`cadence://dictate`).
+ * Records + transcribes cleanly, hands the text to the keyboard via App Group,
+ * and prompts the user to return to where they were typing.
  */
 export default function DictateScreen() {
   const theme = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { signedIn } = useAuth();
+  const { provider, configuredKeys } = useModelConfig();
+  const hasVoiceKey = configuredKeys[provider];
 
   const [result, setResult] = useState("");
 
@@ -80,7 +83,7 @@ export default function DictateScreen() {
           placeholder="Speak and your words appear here."
         />
 
-        {!signedIn ? (
+        {!hasVoiceKey ? (
           <View
             style={[
               styles.guestPromptCard,
@@ -88,14 +91,14 @@ export default function DictateScreen() {
             ]}
           >
             <ThemedText style={styles.returnTitle}>
-              Sign in to Dictate
+              Configure Voice API Key
             </ThemedText>
             <ThemedText themeColor="mutedForeground" style={styles.returnHint}>
-              Cadence Cloud powers voice recognition. Sign in to start dictating
-              from your keyboard or app.
+              Add a {provider.toUpperCase()} API key in Models & Providers to
+              dictate from your keyboard or anywhere in the app.
             </ThemedText>
             <Pressable
-              onPress={() => router.push("/sign-in")}
+              onPress={() => router.push("/(app)/settings/models")}
               style={[styles.signInBtn, { backgroundColor: theme.primary }]}
             >
               <ThemedText
@@ -104,7 +107,7 @@ export default function DictateScreen() {
                   { color: theme.primaryForeground },
                 ]}
               >
-                Sign in to Cadence
+                Open Models & Keys
               </ThemedText>
             </Pressable>
           </View>

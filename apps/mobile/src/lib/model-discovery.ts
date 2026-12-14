@@ -4,6 +4,7 @@
  * Google Gemini, Mistral, OpenRouter, Custom / Local LLMs) using user's configured API keys.
  */
 
+import { fetchWithTimeout } from "./http";
 import { getPref, setPref } from "./storage";
 
 export type ProviderId =
@@ -292,10 +293,13 @@ export const FALLBACK_MODELS: Record<ProviderId, DiscoveredModel[]> = {
  * Fetch live models from Groq.
  */
 async function fetchGroqLive(apiKey: string): Promise<DiscoveredModel[]> {
-  const res = await fetch("https://api.groq.com/openai/v1/models", {
-    headers: { Authorization: `Bearer ${apiKey.trim()}` },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const res = await fetchWithTimeout(
+    "https://api.groq.com/openai/v1/models",
+    {
+      headers: { Authorization: `Bearer ${apiKey.trim()}` },
+    },
+    TIMEOUT_MS,
+  );
   if (!res.ok) throw new Error(`Groq HTTP ${res.status}`);
 
   const json = (await res.json()) as {
@@ -337,10 +341,13 @@ async function fetchGroqLive(apiKey: string): Promise<DiscoveredModel[]> {
  * Fetch live models from OpenAI.
  */
 async function fetchOpenAILive(apiKey: string): Promise<DiscoveredModel[]> {
-  const res = await fetch("https://api.openai.com/v1/models", {
-    headers: { Authorization: `Bearer ${apiKey.trim()}` },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const res = await fetchWithTimeout(
+    "https://api.openai.com/v1/models",
+    {
+      headers: { Authorization: `Bearer ${apiKey.trim()}` },
+    },
+    TIMEOUT_MS,
+  );
   if (!res.ok) throw new Error(`OpenAI HTTP ${res.status}`);
 
   const json = (await res.json()) as { data?: Array<{ id: string }> };
@@ -397,13 +404,16 @@ async function fetchOpenAILive(apiKey: string): Promise<DiscoveredModel[]> {
  * Fetch live models from Anthropic.
  */
 async function fetchAnthropicLive(apiKey: string): Promise<DiscoveredModel[]> {
-  const res = await fetch("https://api.anthropic.com/v1/models", {
-    headers: {
-      "x-api-key": apiKey.trim(),
-      "anthropic-version": "2023-06-01",
+  const res = await fetchWithTimeout(
+    "https://api.anthropic.com/v1/models",
+    {
+      headers: {
+        "x-api-key": apiKey.trim(),
+        "anthropic-version": "2023-06-01",
+      },
     },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+    TIMEOUT_MS,
+  );
   if (!res.ok) throw new Error(`Anthropic HTTP ${res.status}`);
 
   const json = (await res.json()) as {
@@ -425,9 +435,10 @@ async function fetchAnthropicLive(apiKey: string): Promise<DiscoveredModel[]> {
  * Fetch live models from Google Gemini.
  */
 async function fetchGoogleLive(apiKey: string): Promise<DiscoveredModel[]> {
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey.trim())}&pageSize=50`,
-    { signal: AbortSignal.timeout(TIMEOUT_MS) },
+    {},
+    TIMEOUT_MS,
   );
   if (!res.ok) throw new Error(`Google HTTP ${res.status}`);
 
@@ -470,10 +481,13 @@ async function fetchGoogleLive(apiKey: string): Promise<DiscoveredModel[]> {
  * Fetch live models from Mistral.
  */
 async function fetchMistralLive(apiKey: string): Promise<DiscoveredModel[]> {
-  const res = await fetch("https://api.mistral.ai/v1/models", {
-    headers: { Authorization: `Bearer ${apiKey.trim()}` },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const res = await fetchWithTimeout(
+    "https://api.mistral.ai/v1/models",
+    {
+      headers: { Authorization: `Bearer ${apiKey.trim()}` },
+    },
+    TIMEOUT_MS,
+  );
   if (!res.ok) throw new Error(`Mistral HTTP ${res.status}`);
 
   const json = (await res.json()) as {
@@ -501,10 +515,13 @@ async function fetchMistralLive(apiKey: string): Promise<DiscoveredModel[]> {
  * Fetch live models from OpenRouter.
  */
 async function fetchOpenRouterLive(apiKey: string): Promise<DiscoveredModel[]> {
-  const res = await fetch("https://openrouter.ai/api/v1/models", {
-    headers: { Authorization: `Bearer ${apiKey.trim()}` },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const res = await fetchWithTimeout(
+    "https://openrouter.ai/api/v1/models",
+    {
+      headers: { Authorization: `Bearer ${apiKey.trim()}` },
+    },
+    TIMEOUT_MS,
+  );
   if (!res.ok) throw new Error(`OpenRouter HTTP ${res.status}`);
 
   const json = (await res.json()) as {
@@ -538,10 +555,13 @@ async function fetchCustomLive(
     headers.Authorization = `Bearer ${apiKey.trim()}`;
   }
 
-  const res = await fetch(`${baseUrl}/v1/models`, {
-    headers,
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const res = await fetchWithTimeout(
+    `${baseUrl}/v1/models`,
+    {
+      headers,
+    },
+    TIMEOUT_MS,
+  );
   if (!res.ok) throw new Error(`Custom endpoint HTTP ${res.status}`);
 
   const json = (await res.json()) as { data?: Array<{ id: string }> };

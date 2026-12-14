@@ -13,7 +13,6 @@
 import {
   createContext,
   type ReactNode,
-  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -77,16 +76,6 @@ export function EntriesProvider({ children }: { children: ReactNode }) {
     })();
   }, []);
 
-  const persistVocab = useCallback((next: VocabEntry[]) => {
-    setVocabulary(next);
-    void setJsonPref(VOCAB_KEY, next);
-  }, []);
-
-  const persistDict = useCallback((next: DictionaryEntry[]) => {
-    setDictionary(next);
-    void setJsonPref(DICTIONARY_KEY, next);
-  }, []);
-
   const value = useMemo<EntriesContextValue>(
     () => ({
       vocabulary,
@@ -95,41 +84,64 @@ export function EntriesProvider({ children }: { children: ReactNode }) {
       addVocab: (term, notes) => {
         const trimmed = term.trim();
         if (!trimmed) return;
-        persistVocab([
-          { id: newId(), term: trimmed, notes: notes?.trim() || undefined },
-          ...vocabulary,
-        ]);
+        setVocabulary((prev) => {
+          const next = [
+            { id: newId(), term: trimmed, notes: notes?.trim() || undefined },
+            ...prev,
+          ];
+          void setJsonPref(VOCAB_KEY, next);
+          return next;
+        });
       },
       updateVocab: (id, term, notes) => {
         const trimmed = term.trim();
         if (!trimmed) return;
-        persistVocab(
-          vocabulary.map((e) =>
+        setVocabulary((prev) => {
+          const next = prev.map((e) =>
             e.id === id
               ? { ...e, term: trimmed, notes: notes?.trim() || undefined }
               : e,
-          ),
-        );
+          );
+          void setJsonPref(VOCAB_KEY, next);
+          return next;
+        });
       },
-      removeVocab: (id) => persistVocab(vocabulary.filter((e) => e.id !== id)),
+      removeVocab: (id) =>
+        setVocabulary((prev) => {
+          const next = prev.filter((e) => e.id !== id);
+          void setJsonPref(VOCAB_KEY, next);
+          return next;
+        }),
       addDictionary: (key, val) => {
         const k = key.trim();
         const v = val.trim();
         if (!k || !v) return;
-        persistDict([{ id: newId(), key: k, value: v }, ...dictionary]);
+        setDictionary((prev) => {
+          const next = [{ id: newId(), key: k, value: v }, ...prev];
+          void setJsonPref(DICTIONARY_KEY, next);
+          return next;
+        });
       },
       updateDictionary: (id, key, val) => {
         const k = key.trim();
         const v = val.trim();
         if (!k || !v) return;
-        persistDict(
-          dictionary.map((e) => (e.id === id ? { ...e, key: k, value: v } : e)),
-        );
+        setDictionary((prev) => {
+          const next = prev.map((e) =>
+            e.id === id ? { ...e, key: k, value: v } : e,
+          );
+          void setJsonPref(DICTIONARY_KEY, next);
+          return next;
+        });
       },
       removeDictionary: (id) =>
-        persistDict(dictionary.filter((e) => e.id !== id)),
+        setDictionary((prev) => {
+          const next = prev.filter((e) => e.id !== id);
+          void setJsonPref(DICTIONARY_KEY, next);
+          return next;
+        }),
     }),
-    [vocabulary, dictionary, ready, persistVocab, persistDict],
+    [vocabulary, dictionary, ready],
   );
 
   return (
@@ -157,13 +169,16 @@ const CJK_SCRIPT_RE =
   /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
 
 /**
- * A "word-like" character: letter, number, or underscore. We avoid Unicode
- * property escapes (`\p{L}`) and lookbehind because Hermes (RN's engine) has
- * historically shaky support for them — a manual boundary check is safe on any
- * engine and matches the desktop's word-like class closely enough.
+ * A Hermes-safe word-boundary character check (letters, digits, underscore).
+ * Avoids Unicode property escapes (`\p{L}`) which can throw on older Hermes builds.
  */
 function isWordLike(ch: string): boolean {
-  return /[\p{L}\p{N}_]/u.test(ch);
+  if (!ch) return false;
+  if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z")) return true;
+  if ((ch >= "0" && ch <= "9") || ch === "_") return true;
+  const code = ch.charCodeAt(0);
+  // Latin-1 supplement / extended letters / CJK / accented letters
+  return code >= 0xc0 && code !== 0xd7 && code !== 0xf7;
 }
 
 function escapeRegex(key: string): string {
@@ -176,7 +191,7 @@ function buildDictionaryRegex(key: string): RegExp {
   const cached = regexCache.get(key);
   if (cached) return cached;
   // CJK is written without spaces, so boundaries would block valid matches.
-  const flags = CJK_SCRIPT_RE.test(key) ? "gu" : "giu";
+  const flags = CJK_SCRIPT_RE.test(key) ? "g" : "gi";
   const regex = new RegExp(escapeRegex(key), flags);
   regexCache.set(key, regex);
   return regex;

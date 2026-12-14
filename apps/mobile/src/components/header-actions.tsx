@@ -1,15 +1,15 @@
 /**
- * Top-right header actions shared across all tab screens: a Settings gear and
- * the user's Profile avatar. Lets users reach Settings and Profile from any
- * tab (Home, History, Vocab, Tone, Dict) without a dedicated nav slot.
+ * Top-right Liquid Glass header actions shared across all tab screens:
+ * circular frosted Settings gear and Profile avatar ring.
  */
 
 import { useRouter } from "expo-router";
 import { Settings } from "lucide-react-native";
 import { Image, Pressable, StyleSheet, View } from "react-native";
 
+import { GlassSurface } from "@/components/glass";
 import { ThemedText } from "@/components/themed-text";
-import { Fonts, Radius, Spacing } from "@/constants/theme";
+import { Fonts, Spacing } from "@/constants/theme";
 import { useAuth } from "@/hooks/use-auth";
 import { useTheme } from "@/hooks/use-theme";
 import { initialsFor } from "@/lib/initials";
@@ -26,36 +26,42 @@ export function HeaderActions() {
         accessibilityLabel="Settings"
         onPress={() => router.push("/(app)/settings")}
         hitSlop={10}
-        style={[styles.iconButton, { borderColor: theme.border }]}
+        style={({ pressed }) => [pressed && { opacity: 0.72 }]}
       >
-        <Settings color={theme.mutedForeground} size={18} />
+        <GlassSurface
+          variant="floating"
+          borderRadius={19}
+          style={styles.iconButton}
+        >
+          <Settings color={theme.foreground} size={17} />
+        </GlassSurface>
       </Pressable>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Profile"
         onPress={() => router.push("/(app)/profile")}
         hitSlop={10}
+        style={({ pressed }) => [pressed && { opacity: 0.72 }]}
       >
-        {user?.image ? (
-          <Image
-            source={{ uri: user.image }}
-            style={styles.avatarImage}
-            accessibilityIgnoresInvertColors
-          />
-        ) : (
-          <View
-            style={[
-              styles.avatar,
-              { backgroundColor: theme.accent, borderColor: theme.border },
-            ]}
-          >
+        <GlassSurface
+          variant="floating"
+          borderRadius={19}
+          style={styles.iconButton}
+        >
+          {user?.image ? (
+            <Image
+              source={{ uri: user.image }}
+              style={styles.avatarImage}
+              accessibilityIgnoresInvertColors
+            />
+          ) : (
             <ThemedText
-              style={[styles.avatarText, { color: theme.accentForeground }]}
+              style={[styles.avatarText, { color: theme.foreground }]}
             >
               {user ? initialsFor(user) : "?"}
             </ThemedText>
-          </View>
-        )}
+          )}
+        </GlassSurface>
       </Pressable>
     </View>
   );
@@ -65,24 +71,21 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Spacing.three,
+    gap: Spacing.two + 2,
   },
   iconButton: {
-    width: 34,
-    height: 34,
-    borderRadius: Radius.full,
-    borderWidth: 1,
+    width: 38,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
   },
-  avatar: {
+  avatarImage: {
     width: 34,
     height: 34,
-    borderRadius: Radius.full,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
+    borderRadius: 17,
   },
-  avatarImage: { width: 34, height: 34, borderRadius: Radius.full },
-  avatarText: { fontFamily: Fonts.sansSemiBold, fontSize: 13 },
+  avatarText: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 13,
+  },
 });

@@ -1,6 +1,14 @@
 import { ArrowRight, Pencil, Plus, Replace, Trash2 } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 
 import {
   Card,
@@ -58,143 +66,169 @@ export default function DictionaryScreen() {
 
   const canSave = key.trim().length > 0 && value.trim().length > 0;
 
+  const confirmDelete = (entry: DictionaryEntry) => {
+    Alert.alert(
+      "Delete replacement?",
+      `Remove "${entry.key}" → "${entry.value}"?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => removeDictionary(entry.id),
+        },
+      ],
+    );
+  };
+
   return (
     <TabScreenScaffold
       title="Dictionary"
       subtitle="Automatic text replacements applied on your device after cleanup. Great for expanding shorthand or fixing how a word is spelled."
     >
-      {editing ? (
-        <Card>
-          <SectionTitle
-            icon={Replace}
-            title={editingId === "new" ? "Add replacement" : "Edit replacement"}
-          />
-          <TextInput
-            value={key}
-            onChangeText={setKey}
-            maxLength={DICTIONARY_KEY_MAX}
-            placeholder="When I say… (e.g. brb)"
-            placeholderTextColor={theme.mutedForeground}
-            autoFocus
-            style={[
-              styles.input,
-              {
-                color: theme.foreground,
-                borderColor: theme.border,
-                backgroundColor: theme.background,
-              },
-            ]}
-          />
-          <TextInput
-            value={value}
-            onChangeText={setValue}
-            maxLength={DICTIONARY_VALUE_MAX}
-            placeholder="Replace with… (e.g. be right back)"
-            placeholderTextColor={theme.mutedForeground}
-            multiline
-            style={[
-              styles.input,
-              styles.multiline,
-              {
-                color: theme.foreground,
-                borderColor: theme.border,
-                backgroundColor: theme.background,
-              },
-            ]}
-          />
-          <View style={styles.formActions}>
-            <Pressable
-              onPress={cancel}
-              style={[styles.btnOutline, { borderColor: theme.border }]}
-            >
-              <ThemedText style={styles.btnOutlineText}>Cancel</ThemedText>
-            </Pressable>
-            <Pressable
-              onPress={save}
-              disabled={!canSave}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        {editing ? (
+          <Card>
+            <SectionTitle
+              icon={Replace}
+              title={
+                editingId === "new" ? "Add replacement" : "Edit replacement"
+              }
+            />
+            <TextInput
+              value={key}
+              onChangeText={setKey}
+              maxLength={DICTIONARY_KEY_MAX}
+              placeholder="When I say… (e.g. brb)"
+              placeholderTextColor={theme.mutedForeground}
+              autoFocus
               style={[
-                styles.btnPrimary,
-                { backgroundColor: theme.primary, opacity: canSave ? 1 : 0.5 },
+                styles.input,
+                {
+                  color: theme.foreground,
+                  borderColor: theme.border,
+                  backgroundColor: theme.background,
+                },
               ]}
-            >
-              <ThemedText
+            />
+            <TextInput
+              value={value}
+              onChangeText={setValue}
+              maxLength={DICTIONARY_VALUE_MAX}
+              placeholder="Replace with… (e.g. be right back)"
+              placeholderTextColor={theme.mutedForeground}
+              multiline
+              style={[
+                styles.input,
+                styles.multiline,
+                {
+                  color: theme.foreground,
+                  borderColor: theme.border,
+                  backgroundColor: theme.background,
+                },
+              ]}
+            />
+            <View style={styles.formActions}>
+              <Pressable
+                onPress={cancel}
+                style={[styles.btnOutline, { borderColor: theme.border }]}
+              >
+                <ThemedText style={styles.btnOutlineText}>Cancel</ThemedText>
+              </Pressable>
+              <Pressable
+                onPress={save}
+                disabled={!canSave}
                 style={[
-                  styles.btnPrimaryText,
-                  { color: theme.primaryForeground },
+                  styles.btnPrimary,
+                  {
+                    backgroundColor: theme.primary,
+                    opacity: canSave ? 1 : 0.5,
+                  },
                 ]}
               >
-                Save
-              </ThemedText>
-            </Pressable>
-          </View>
-        </Card>
-      ) : (
-        <Pressable
-          onPress={startAdd}
-          style={[styles.addButton, { borderColor: theme.primary }]}
-        >
-          <Plus color={theme.primary} size={18} />
-          <ThemedText style={[styles.addButtonText, { color: theme.primary }]}>
-            Add replacement
-          </ThemedText>
-        </Pressable>
-      )}
-
-      {dictionary.length === 0 && !editing ? (
-        <Card>
-          <View style={styles.empty}>
-            <Replace color={theme.mutedForeground} size={22} />
-            <ThemedText themeColor="mutedForeground" style={styles.emptyText}>
-              No replacements yet. Add shorthand or fixes you use often.
-            </ThemedText>
-          </View>
-        </Card>
-      ) : null}
-
-      {dictionary.length > 0 ? (
-        <Card style={styles.listCard}>
-          {dictionary.map((entry, i) => (
-            <View key={entry.id}>
-              {i > 0 ? (
-                <View
-                  style={[styles.divider, { backgroundColor: theme.border }]}
-                />
-              ) : null}
-              <View style={styles.entryRow}>
-                <View style={styles.entryText}>
-                  <View style={styles.replaceLine}>
-                    <ThemedText style={styles.entryKey} numberOfLines={1}>
-                      {entry.key}
-                    </ThemedText>
-                    <ArrowRight color={theme.mutedForeground} size={14} />
-                    <ThemedText
-                      themeColor="mutedForeground"
-                      style={styles.entryValue}
-                      numberOfLines={1}
-                    >
-                      {entry.value}
-                    </ThemedText>
-                  </View>
-                </View>
-                <Pressable
-                  onPress={() => startEdit(entry)}
-                  hitSlop={8}
-                  style={styles.iconBtn}
+                <ThemedText
+                  style={[
+                    styles.btnPrimaryText,
+                    { color: theme.primaryForeground },
+                  ]}
                 >
-                  <Pencil color={theme.mutedForeground} size={17} />
-                </Pressable>
-                <Pressable
-                  onPress={() => removeDictionary(entry.id)}
-                  hitSlop={8}
-                  style={styles.iconBtn}
-                >
-                  <Trash2 color={theme.destructive} size={17} />
-                </Pressable>
-              </View>
+                  Save
+                </ThemedText>
+              </Pressable>
             </View>
-          ))}
-        </Card>
-      ) : null}
+          </Card>
+        ) : (
+          <Pressable
+            onPress={startAdd}
+            style={[styles.addButton, { borderColor: theme.primary }]}
+          >
+            <Plus color={theme.primary} size={18} />
+            <ThemedText
+              style={[styles.addButtonText, { color: theme.primary }]}
+            >
+              Add replacement
+            </ThemedText>
+          </Pressable>
+        )}
+
+        {dictionary.length === 0 && !editing ? (
+          <Card>
+            <View style={styles.empty}>
+              <Replace color={theme.mutedForeground} size={22} />
+              <ThemedText themeColor="mutedForeground" style={styles.emptyText}>
+                No replacements yet. Add shorthand or fixes you use often.
+              </ThemedText>
+            </View>
+          </Card>
+        ) : null}
+
+        {dictionary.length > 0 ? (
+          <Card style={styles.listCard}>
+            {dictionary.map((entry, i) => (
+              <View key={entry.id}>
+                {i > 0 ? (
+                  <View
+                    style={[styles.divider, { backgroundColor: theme.border }]}
+                  />
+                ) : null}
+                <View style={styles.entryRow}>
+                  <View style={styles.entryText}>
+                    <View style={styles.replaceLine}>
+                      <ThemedText style={styles.entryKey} numberOfLines={1}>
+                        {entry.key}
+                      </ThemedText>
+                      <ArrowRight color={theme.mutedForeground} size={14} />
+                      <ThemedText
+                        themeColor="mutedForeground"
+                        style={styles.entryValue}
+                        numberOfLines={1}
+                      >
+                        {entry.value}
+                      </ThemedText>
+                    </View>
+                  </View>
+                  <Pressable
+                    onPress={() => startEdit(entry)}
+                    hitSlop={8}
+                    style={styles.iconBtn}
+                  >
+                    <Pencil color={theme.mutedForeground} size={17} />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => confirmDelete(entry)}
+                    hitSlop={8}
+                    style={styles.iconBtn}
+                  >
+                    <Trash2 color={theme.destructive} size={17} />
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </Card>
+        ) : null}
+      </KeyboardAvoidingView>
     </TabScreenScaffold>
   );
 }

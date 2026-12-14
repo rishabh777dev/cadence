@@ -130,14 +130,22 @@ export function useRecorder(callbacks: RecorderCallbacks): Recorder {
     }
     cb.current.onLevel?.(0);
 
-    // 2. Stop hardware recorder and retrieve the file URI
+    // 2. Stop hardware recorder, release recording session, and retrieve the file URI
     try {
       await fileRecorder.stop();
       const finalUri = fileRecorder.uri ?? fileRecorder.getStatus().url ?? null;
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+      }).catch(() => {});
       console.log("[Cadence Audio] Recording stopped. Output URI:", finalUri);
       return finalUri;
     } catch (stopErr) {
       console.error("[Cadence Audio Error] recorder.stop() failed:", stopErr);
+      await setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+      }).catch(() => {});
       return fileRecorder.uri ?? null;
     }
   }, [fileRecorder]);

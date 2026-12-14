@@ -57,6 +57,12 @@ const WORK_TONE_KEY = "cleanup_work_tone";
 const EMAIL_TONE_KEY = "cleanup_email_tone";
 const OVERALL_TONE_KEY = "cleanup_overall_tone";
 const FLOATING_BUBBLE_KEY = "floating_bubble_enabled";
+const FLOATING_BUBBLE_MODE_KEY = "floating_bubble_mode";
+const FLOATING_BUBBLE_VISIBILITY_KEY = "floating_bubble_visibility";
+const ONBOARDING_COMPLETED_KEY = "onboarding_completed";
+
+export type FloatingBubbleMode = "tap" | "hold";
+export type FloatingBubbleVisibility = "typing" | "always";
 
 export interface DictationSettings {
   language: LanguageCode;
@@ -68,6 +74,9 @@ export interface DictationSettings {
   emailTone: CleanupEmailTone;
   overallTone: CleanupOverallTone;
   floatingBubbleEnabled: boolean;
+  floatingBubbleMode: FloatingBubbleMode;
+  floatingBubbleVisibility: FloatingBubbleVisibility;
+  onboardingCompleted: boolean;
 }
 
 const DEFAULTS: DictationSettings = {
@@ -80,6 +89,9 @@ const DEFAULTS: DictationSettings = {
   emailTone: DEFAULT_EMAIL_TONE,
   overallTone: DEFAULT_OVERALL_TONE,
   floatingBubbleEnabled: true,
+  floatingBubbleMode: "tap",
+  floatingBubbleVisibility: "typing",
+  onboardingCompleted: false,
 };
 
 interface SettingsContextValue {
@@ -94,6 +106,9 @@ interface SettingsContextValue {
   setEmailTone: (tone: CleanupEmailTone) => void;
   setOverallTone: (tone: CleanupOverallTone) => void;
   setFloatingBubbleEnabled: (enabled: boolean) => void;
+  setFloatingBubbleMode: (mode: FloatingBubbleMode) => void;
+  setFloatingBubbleVisibility: (visibility: FloatingBubbleVisibility) => void;
+  setOnboardingCompleted: (completed: boolean) => void;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -114,6 +129,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         emailTone,
         overallTone,
         floatingBubble,
+        bubbleMode,
+        bubbleVisibility,
+        onboardingDone,
       ] = await Promise.all([
         getPref(LANGUAGE_KEY),
         getPref(CLEANUP_KEY),
@@ -124,6 +142,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         getPref(EMAIL_TONE_KEY),
         getPref(OVERALL_TONE_KEY),
         getPref(FLOATING_BUBBLE_KEY),
+        getPref(FLOATING_BUBBLE_MODE_KEY),
+        getPref(FLOATING_BUBBLE_VISIBILITY_KEY),
+        getPref(ONBOARDING_COMPLETED_KEY),
       ]);
       setSettings({
         language: (lang as LanguageCode) ?? DEFAULTS.language,
@@ -140,6 +161,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           floatingBubble == null
             ? DEFAULTS.floatingBubbleEnabled
             : floatingBubble === "true",
+        floatingBubbleMode:
+          bubbleMode === "hold" || bubbleMode === "tap"
+            ? bubbleMode
+            : DEFAULTS.floatingBubbleMode,
+        floatingBubbleVisibility:
+          bubbleVisibility === "always" || bubbleVisibility === "typing"
+            ? bubbleVisibility
+            : DEFAULTS.floatingBubbleVisibility,
+        onboardingCompleted: onboardingDone === "true",
       });
       setReady(true);
     })();
@@ -174,6 +204,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setOverallTone: (tone) => persist(OVERALL_TONE_KEY, "overallTone", tone),
       setFloatingBubbleEnabled: (enabled) =>
         persist(FLOATING_BUBBLE_KEY, "floatingBubbleEnabled", enabled),
+      setFloatingBubbleMode: (mode) =>
+        persist(FLOATING_BUBBLE_MODE_KEY, "floatingBubbleMode", mode),
+      setFloatingBubbleVisibility: (visibility) =>
+        persist(
+          FLOATING_BUBBLE_VISIBILITY_KEY,
+          "floatingBubbleVisibility",
+          visibility,
+        ),
+      setOnboardingCompleted: (completed) =>
+        persist(ONBOARDING_COMPLETED_KEY, "onboardingCompleted", completed),
     }),
     [settings, ready, persist],
   );

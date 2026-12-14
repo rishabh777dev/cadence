@@ -1,30 +1,78 @@
 import * as Clipboard from "expo-clipboard";
+import * as Haptics from "expo-haptics";
 import {
   Check,
   Clipboard as ClipboardIcon,
+  Eye,
+  Hand,
   HelpCircle,
   Layers,
-  Sparkles,
+  ShieldCheck,
+  Sigma,
   Zap,
 } from "lucide-react-native";
-import { useState } from "react";
-import { Pressable, StyleSheet, Switch, TextInput, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import {
+  AppState,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Switch,
+  TextInput,
+  View,
+} from "react-native";
 
 import {
   Card,
+  OptionCard,
   SectionTitle,
   SettingsScreenScaffold,
 } from "@/components/settings-ui";
 import { ThemedText } from "@/components/themed-text";
 import { Fonts, Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
+import {
+  hasOverlayPermission,
+  isAccessibilityEnabled,
+  isOverlayNativeAvailable,
+  openAccessibilitySettings,
+  requestOverlayPermission,
+  startOverlayService,
+} from "@/lib/overlay-sync";
 import { useSettings } from "@/lib/settings";
 
 export default function FloatingBubbleSettingsScreen() {
   const theme = useTheme();
-  const { settings, setFloatingBubbleEnabled } = useSettings();
+  const {
+    settings,
+    setFloatingBubbleEnabled,
+    setFloatingBubbleMode,
+    setFloatingBubbleVisibility,
+  } = useSettings();
   const [sandboxText, setSandboxText] = useState("");
   const [pasted, setPasted] = useState(false);
+
+  const [overlayGranted, setOverlayGranted] = useState(false);
+  const [accessibilityGranted, setAccessibilityGranted] = useState(false);
+
+  const refreshSystemPermissions = useCallback(() => {
+    if (Platform.OS !== "android" || !isOverlayNativeAvailable()) return;
+    const ov = hasOverlayPermission();
+    const acc = isAccessibilityEnabled();
+    setOverlayGranted(ov);
+    setAccessibilityGranted(acc);
+    if (ov && settings.floatingBubbleEnabled) {
+      startOverlayService();
+    }
+  }, [settings.floatingBubbleEnabled]);
+
+  useEffect(() => {
+    refreshSystemPermissions();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") refreshSystemPermissions();
+    });
+    return () => sub.remove();
+  }, [refreshSystemPermissions]);
 
   const handlePaste = async () => {
     const text = await Clipboard.getStringAsync();
@@ -36,24 +84,27 @@ export default function FloatingBubbleSettingsScreen() {
   };
 
   return (
-    <SettingsScreenScaffold title="Floating Voice Bubble">
-      {/* Primary Toggle Card */}
+    <SettingsScreenScaffold
+      title="Floating Voice Bubble"
+      subtitle="Customize how your floating dictation orb behaves inside Cadence and across every other Android app."
+    >
+      {/* Primary Enable Toggle */}
       <Card>
         <View style={styles.toggleRow}>
           <View style={styles.toggleInfo}>
             <ThemedText style={styles.toggleTitle}>
-              Floating Voice Bubble
+              Enable Floating Voice Orb
             </ThemedText>
             <ThemedText themeColor="mutedForeground" style={styles.toggleDesc}>
-              A circular floating orb that sits docked at the screen edge. Tap
-              or hold to record with Cadence's continuous Gaussian wave.
+              Edge-docking voice orb synced with your active voice & cleanup
+              model. Hold the orb anytime for quick options.
             </ThemedText>
           </View>
           <Switch
             value={settings.floatingBubbleEnabled}
             onValueChange={setFloatingBubbleEnabled}
             trackColor={{
-              false: theme.muted,
+              false: theme.switchTrack,
               true: theme.primary,
             }}
             thumbColor={theme.primaryForeground}
@@ -61,13 +112,146 @@ export default function FloatingBubbleSettingsScreen() {
         </View>
       </Card>
 
+      {/* Activation Style: Tap (with ✕ Cancel) vs Press & Hold */}
+      <Card>
+        <SectionTitle icon={Hand} title="Orb Activation Mode" />
+        <OptionCard
+          label="Tap to Dictate (with ✕ Cancel)"
+          hint="Tap once to start speaking, then tap ✓ to finish or ✕ beside the orb to cancel. Long-press to open quick options."
+          selected={settings.floatingBubbleMode === "tap"}
+          onPress={() => {
+            setFloatingBubbleMode("tap");
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          }}
+        />
+        <OptionCard
+          label="Press & Hold to Speak"
+          hint="Hold the orb while speaking and release to automatically transcribe and insert. Quick-tap the orb anytime to change settings."
+          selected={settings.floatingBubbleMode === "hold"}
+          onPress={() => {
+            setFloatingBubbleMode("hold");
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          }}
+        />
+      </Card>
+
+      {/* Auto-Detection Visibility Trigger */}
+      <Card>
+        <SectionTitle icon={Eye} title="When Should It Appear?" />
+        <OptionCard
+          label="Only When Typing (Auto-Detect)"
+          hint="Detects open keyboards and focused text boxes so the orb stays out of your way until you are ready to type."
+          selected={settings.floatingBubbleVisibility === "typing"}
+          onPress={() => {
+            setFloatingBubbleVisibility("typing");
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          }}
+        />
+        <OptionCard
+          label="Always Docked on Screen Edge"
+          hint="Keeps the orb docked cleanly at your left or right edge across screens."
+          selected={settings.floatingBubbleVisibility === "always"}
+          onPress={() => {
+            setFloatingBubbleVisibility("always");
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          }}
+        />
+      </Card>
+
+      {/* Android Cross-App System Permissions */}
+      {Platform.OS === "android" && (
+        <Card>
+          <SectionTitle
+            icon={ShieldCheck}
+            title="System-Wide Setup (Android Apps)"
+          />
+          <ThemedText themeColor="mutedForeground" style={styles.sandboxHint}>
+            Grant these two Android permissions once so Cadence can appear over
+            WhatsApp, Gmail, or Chrome whenever a text box or keyboard opens and
+            auto-insert your text.
+          </ThemedText>
+
+          <Pressable
+            onPress={() => requestOverlayPermission()}
+            style={[
+              styles.permRow,
+              {
+                borderColor: overlayGranted ? theme.primary : theme.border,
+                backgroundColor: overlayGranted
+                  ? theme.accent
+                  : theme.secondary,
+              },
+            ]}
+          >
+            <View style={styles.permInfo}>
+              <ThemedText style={styles.permTitle}>
+                1. Display Over Other Apps
+              </ThemedText>
+              <ThemedText themeColor="mutedForeground" style={styles.permDesc}>
+                {overlayGranted
+                  ? "Enabled — orb can float over any Android app"
+                  : "Required to show the floating orb outside Cadence"}
+              </ThemedText>
+            </View>
+            <ThemedText
+              style={[
+                styles.permAction,
+                { color: overlayGranted ? theme.primary : theme.foreground },
+              ]}
+            >
+              {overlayGranted ? "Granted ✓" : "Enable →"}
+            </ThemedText>
+          </Pressable>
+
+          <Pressable
+            onPress={() => openAccessibilitySettings()}
+            style={[
+              styles.permRow,
+              {
+                borderColor: accessibilityGranted
+                  ? theme.primary
+                  : theme.border,
+                backgroundColor: accessibilityGranted
+                  ? theme.accent
+                  : theme.secondary,
+              },
+            ]}
+          >
+            <View style={styles.permInfo}>
+              <ThemedText style={styles.permTitle}>
+                2. Detect Keyboards & Auto-Insert
+              </ThemedText>
+              <ThemedText themeColor="mutedForeground" style={styles.permDesc}>
+                {accessibilityGranted
+                  ? "Enabled — detects open keyboards & pastes directly"
+                  : "Turn on “Cadence Voice Typing Assistant” in Accessibility"}
+              </ThemedText>
+            </View>
+            <ThemedText
+              style={[
+                styles.permAction,
+                {
+                  color: accessibilityGranted
+                    ? theme.primary
+                    : theme.foreground,
+                },
+              ]}
+            >
+              {accessibilityGranted ? "Active ✓" : "Open →"}
+            </ThemedText>
+          </Pressable>
+        </Card>
+      )}
+
       {/* Interactive Testing Sandbox */}
       <Card>
-        <SectionTitle icon={Sparkles} title="Interactive Test Sandbox" />
+        <SectionTitle icon={Sigma} title="Interactive Test Sandbox" />
         <ThemedText themeColor="mutedForeground" style={styles.sandboxHint}>
-          The circular bubble is active right now on your screen. Tap it, speak
-          a few words, and watch the Gaussian wave flare. When done, tap "Paste
-          from Clipboard" below to see the result!
+          The orb is visible right here. Tap the text box below or test your{" "}
+          {settings.floatingBubbleMode === "tap"
+            ? "Tap (with ✕)"
+            : "Press & Hold"}{" "}
+          setting live!
         </ThemedText>
 
         <View
@@ -84,7 +268,7 @@ export default function FloatingBubbleSettingsScreen() {
             numberOfLines={4}
             value={sandboxText}
             onChangeText={setSandboxText}
-            placeholder="Your dictated text will paste here…"
+            placeholder="Tap here to bring up the keyboard, dictate, and paste…"
             placeholderTextColor={theme.mutedForeground}
             style={[styles.sandboxInput, { color: theme.foreground }]}
           />
@@ -118,11 +302,7 @@ export default function FloatingBubbleSettingsScreen() {
 
       {/* How It Works */}
       <Card>
-        <SectionTitle
-          icon={Layers}
-          title="How Floating Quick Dictation Works"
-        />
-
+        <SectionTitle icon={Layers} title="How It Works" />
         <View style={styles.featureItem}>
           <View
             style={[
@@ -134,32 +314,11 @@ export default function FloatingBubbleSettingsScreen() {
           </View>
           <View style={styles.featureContent}>
             <ThemedText style={styles.featureTitle}>
-              Instant Clipboard Copy
+              Smart Auto-Insert + Clipboard
             </ThemedText>
             <ThemedText themeColor="mutedForeground" style={styles.featureDesc}>
-              Tap the orb to record anywhere inside the app. As soon as
-              transcription finishes, your text is automatically copied to the
-              system clipboard ready to paste anywhere.
-            </ThemedText>
-          </View>
-        </View>
-
-        <View style={styles.featureItem}>
-          <View
-            style={[
-              styles.featureBadge,
-              { backgroundColor: `${theme.primary}20` },
-            ]}
-          >
-            <Sparkles size={14} color={theme.primary} />
-          </View>
-          <View style={styles.featureContent}>
-            <ThemedText style={styles.featureTitle}>
-              Circular Gaussian Wave
-            </ThemedText>
-            <ThemedText themeColor="mutedForeground" style={styles.featureDesc}>
-              The signature Cadence 5-lobe organic wave animates inside the
-              circular bubble, reacting in real time to your voice volume.
+              Dictations are inserted straight into focused fields (with
+              Accessibility enabled) and copied to clipboard automatically.
             </ThemedText>
           </View>
         </View>
@@ -175,11 +334,12 @@ export default function FloatingBubbleSettingsScreen() {
           </View>
           <View style={styles.featureContent}>
             <ThemedText style={styles.featureTitle}>
-              Edge Docking & Snapping
+              Long-Press Quick Menu
             </ThemedText>
             <ThemedText themeColor="mutedForeground" style={styles.featureDesc}>
-              Drag the circle to any height on either edge of your screen. It
-              snaps neatly to the margin out of the way of your typing.
+              {settings.floatingBubbleMode === "tap"
+                ? "Hold the orb for half a second anytime to switch between Tap and Hold modes without leaving your current screen."
+                : "Quick-tap the orb anytime to switch back to Tap mode or adjust visibility trigger."}
             </ThemedText>
           </View>
         </View>
@@ -207,10 +367,37 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
   },
+  permRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.two,
+    borderWidth: 1,
+    borderRadius: Radius.lg,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two + 4,
+  },
+  permInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  permTitle: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 14,
+  },
+  permDesc: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  permAction: {
+    fontFamily: Fonts.mono,
+    fontSize: 11.5,
+    fontWeight: "700",
+  },
   sandboxHint: {
     fontSize: 13,
     lineHeight: 19,
-    marginBottom: Spacing.two,
+    marginBottom: Spacing.one,
   },
   sandboxInputWrap: {
     borderWidth: 1,

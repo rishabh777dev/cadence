@@ -32,9 +32,15 @@ const dateStringSchema = z
   .optional()
   .catch(undefined);
 
+export const sessionTypeSchema = z
+  .enum(["all", "dictation", "magic-edit"])
+  .optional()
+  .default("all");
+
 export const historyQuerySchema = querySchema.extend({
   start_date: dateStringSchema,
   end_date: dateStringSchema,
+  session_type: sessionTypeSchema,
 });
 
 export type HistoryQueryInput = z.infer<typeof historyQuerySchema>;

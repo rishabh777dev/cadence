@@ -1,6 +1,6 @@
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { Clock, Trash2 } from "lucide-react-native";
+import { Clock, Sigma, Trash2 } from "lucide-react-native";
 import { useCallback, useMemo, useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 
@@ -129,18 +129,41 @@ export default function HistoryScreen() {
                       accessibilityLabel="Copy transcript"
                     >
                       <View style={styles.metaRow}>
+                        {entry.type === "magic-edit" ||
+                        entry.type === "magic-generate" ? (
+                          <View
+                            style={[
+                              styles.magicBadge,
+                              { backgroundColor: `${theme.primary}1A` },
+                            ]}
+                          >
+                            <Sigma color={theme.primary} size={9} />
+                            <ThemedText
+                              style={[
+                                styles.magicBadgeText,
+                                { color: theme.primary },
+                              ]}
+                            >
+                              {entry.type === "magic-generate"
+                                ? "MAGIC GENERATE"
+                                : "MAGIC EDIT"}
+                            </ThemedText>
+                          </View>
+                        ) : null}
                         <ThemedText
                           themeColor="mutedForeground"
                           style={styles.meta}
                         >
                           {formatClock(entry.createdAt)}
                         </ThemedText>
-                        <ThemedText
-                          themeColor="mutedForeground"
-                          style={styles.meta}
-                        >
-                          · {formatSeconds(entry.durationMs)}
-                        </ThemedText>
+                        {entry.durationMs > 0 ? (
+                          <ThemedText
+                            themeColor="mutedForeground"
+                            style={styles.meta}
+                          >
+                            · {formatSeconds(entry.durationMs)}
+                          </ThemedText>
+                        ) : null}
                         {copiedId === entry.id ? (
                           <ThemedText
                             style={[styles.meta, { color: theme.primary }]}
@@ -149,6 +172,39 @@ export default function HistoryScreen() {
                           </ThemedText>
                         ) : null}
                       </View>
+                      {entry.instruction ? (
+                        <View
+                          style={[
+                            styles.instructionBubble,
+                            {
+                              backgroundColor: `${theme.primary}0D`,
+                              borderColor: `${theme.primary}26`,
+                              borderWidth: 1,
+                            },
+                          ]}
+                        >
+                          <Sigma
+                            color={theme.primary}
+                            size={11}
+                            style={{ marginTop: 2 }}
+                          />
+                          <ThemedText
+                            themeColor="foreground"
+                            style={styles.instructionText}
+                            numberOfLines={2}
+                          >
+                            <ThemedText
+                              style={{
+                                fontWeight: "600",
+                                fontStyle: "normal",
+                              }}
+                            >
+                              Prompt:{" "}
+                            </ThemedText>
+                            “{entry.instruction}”
+                          </ThemedText>
+                        </View>
+                      ) : null}
                       <ThemedText style={styles.text} numberOfLines={4}>
                         {entry.text}
                       </ThemedText>
@@ -214,5 +270,34 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  magicBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: Radius.full,
+  },
+  magicBadgeText: {
+    fontFamily: Fonts.mono,
+    fontSize: 9,
+    fontWeight: "600",
+    letterSpacing: 0.5,
+  },
+  instructionBubble: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: Radius.md,
+    marginVertical: 4,
+  },
+  instructionText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontStyle: "italic",
+    flex: 1,
   },
 });

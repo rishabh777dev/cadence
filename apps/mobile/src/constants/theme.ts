@@ -5,48 +5,60 @@
 
 export const Colors = {
   light: {
-    background: "#FAF7F2", // warm luminous paper/glass substrate
+    background: "#F6F2EA", // warm luminous paper substrate for light liquid glass
     foreground: "#1F1E1B", // deep warm obsidian ink
-    card: "#FFFFFF",
+    card: "rgba(255, 255, 255, 0.72)",
     primary: "#C15F3D", // signature terracotta accent
     primaryForeground: "#FFFFFF",
-    secondary: "#F2EFE8",
-    muted: "#F2EFE8",
-    mutedForeground: "#787369",
-    accent: "#F6EBE5",
+    secondary: "rgba(242, 239, 232, 0.78)",
+    muted: "#EDE8DE",
+    mutedForeground: "#6E6960",
+    accent: "rgba(246, 235, 229, 0.85)",
     accentForeground: "#8A3D22",
     destructive: "#DC2626",
     destructiveForeground: "#FFFFFF",
-    border: "#E5E0D8",
-    // Cloud's `ring-foreground/10` — subtle card hairline.
+    border: "rgba(31, 30, 27, 0.09)",
     cardRing: "rgba(31, 30, 27, 0.08)",
-    // Destructive button: bg-destructive/8 → /16 on press.
     destructiveTint: "rgba(220, 38, 38, 0.08)",
     destructiveTintPressed: "rgba(220, 38, 38, 0.16)",
-    // Switch track & input border.
     switchTrack: "#E5E0D8",
+    // Liquid Glass tokens
+    glassSurface: "rgba(255, 255, 255, 0.68)",
+    glassSurfaceStrong: "rgba(255, 252, 247, 0.82)",
+    glassBorder: "rgba(31, 30, 27, 0.09)",
+    glassHighlight: "rgba(255, 255, 255, 0.94)",
+    glassActivePill: "rgba(193, 95, 61, 0.16)",
+    glassPillTab: "rgba(193, 95, 61, 0.13)",
+    ambientGlowPrimary: "rgba(217, 119, 87, 0.20)",
+    ambientGlowSecondary: "rgba(232, 165, 130, 0.18)",
   },
   dark: {
-    background: "#121211", // warm obsidian frosted substrate
-    foreground: "#EDE8DE", // warm luminous cream ink
-    card: "#1A1916",
+    background: "#0B0A0A", // rich deep obsidian canvas matching Liquid Glass UI
+    foreground: "#F3EFE8", // luminous warm cream ink
+    card: "rgba(28, 25, 24, 0.64)",
     primary: "#D97757", // luminous glowing terracotta
     primaryForeground: "#FFFFFF",
-    secondary: "#272521",
-    muted: "#272521",
-    mutedForeground: "#9B9484",
-    accent: "#2B2621",
-    accentForeground: "#F2A285",
+    secondary: "rgba(255, 255, 255, 0.07)",
+    muted: "rgba(255, 255, 255, 0.06)",
+    mutedForeground: "#9F988C",
+    accent: "rgba(217, 119, 87, 0.18)",
+    accentForeground: "#F5AC92",
     destructive: "#EF4444",
     destructiveForeground: "#FFFFFF",
-    border: "rgba(255, 255, 255, 0.08)",
-    // Subtle frosted card hairline in dark mode.
-    cardRing: "rgba(237, 232, 222, 0.08)",
-    // Destructive button in dark: bg-destructive/15 → /25 on press.
+    border: "rgba(255, 255, 255, 0.11)",
+    cardRing: "rgba(255, 255, 255, 0.12)",
     destructiveTint: "rgba(239, 68, 68, 0.15)",
     destructiveTintPressed: "rgba(239, 68, 68, 0.25)",
-    // Switch track & input border in dark.
     switchTrack: "#2A2824",
+    // Liquid Glass tokens
+    glassSurface: "rgba(26, 23, 22, 0.58)",
+    glassSurfaceStrong: "rgba(18, 17, 16, 0.74)",
+    glassBorder: "rgba(255, 255, 255, 0.14)",
+    glassHighlight: "rgba(255, 255, 255, 0.26)",
+    glassActivePill: "rgba(217, 119, 87, 0.26)",
+    glassPillTab: "rgba(255, 255, 255, 0.15)",
+    ambientGlowPrimary: "rgba(217, 119, 87, 0.22)",
+    ambientGlowSecondary: "rgba(168, 56, 44, 0.16)",
   },
 } as const;
 

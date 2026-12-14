@@ -1,22 +1,25 @@
+import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import type { LucideIcon } from "lucide-react-native";
 import {
-  ChevronRight,
   CircleDot,
   Cpu,
   Globe,
   Keyboard,
   Monitor,
   Moon,
+  RotateCcw,
+  Sigma,
   Sun,
 } from "lucide-react-native";
 import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 
 import { CadenceMark } from "@/components/cadence-mark";
 import { LanguageSheet } from "@/components/language-sheet";
 import {
   Card,
+  NavRow,
   SectionTitle,
   SettingsScreenScaffold,
 } from "@/components/settings-ui";
@@ -24,6 +27,7 @@ import { ThemedText } from "@/components/themed-text";
 import { Fonts, Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 import { type ColorModePreference, useColorMode } from "@/lib/color-mode";
+import { useModelConfig } from "@/lib/models";
 import { LANGUAGES, useSettings } from "@/lib/settings";
 
 const APPEARANCE: {
@@ -39,7 +43,8 @@ const APPEARANCE: {
 export default function SettingsScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const { settings, setLanguage } = useSettings();
+  const { settings, setLanguage, setOnboardingCompleted } = useSettings();
+  const { provider, cleanupProvider, configuredKeys } = useModelConfig();
   const { preference, setPreference } = useColorMode();
   const [languageOpen, setLanguageOpen] = useState(false);
 
@@ -50,19 +55,42 @@ export default function SettingsScreen() {
     [settings.language],
   );
 
+  const modelsSummary = useMemo(() => {
+    const hasKey = configuredKeys[provider];
+    const voiceLabel = `${provider.toUpperCase()}${hasKey ? "" : " (needs key)"}`;
+    const cleanLabel =
+      cleanupProvider === "off" ? "Raw" : cleanupProvider.toUpperCase();
+    return `${voiceLabel} · ${cleanLabel}`;
+  }, [provider, cleanupProvider, configuredKeys]);
+
+  const bubbleSummary = useMemo(() => {
+    if (!settings.floatingBubbleEnabled) return "Off";
+    const modeLabel =
+      settings.floatingBubbleMode === "tap" ? "Tap + ✕" : "Hold";
+    const visLabel =
+      settings.floatingBubbleVisibility === "typing" ? "When typing" : "Always";
+    return `${modeLabel} · ${visLabel}`;
+  }, [
+    settings.floatingBubbleEnabled,
+    settings.floatingBubbleMode,
+    settings.floatingBubbleVisibility,
+  ]);
+
+  const appVersion = Constants.expoConfig?.version ?? "0.7.6";
+
   return (
     <SettingsScreenScaffold title="Settings">
       <Card style={styles.navCard}>
         <NavRow
           icon={Cpu}
           label="Models & Providers"
-          value="BYOK (Groq, OpenAI)"
+          value={modelsSummary}
           onPress={() => router.push("/(app)/settings/models")}
         />
         <NavRow
           icon={CircleDot}
           label="Floating Voice Bubble"
-          value={settings.floatingBubbleEnabled ? "On" : "Off"}
+          value={bubbleSummary}
           onPress={() => router.push("/(app)/settings/floating-bubble")}
         />
         <NavRow
@@ -72,10 +100,33 @@ export default function SettingsScreen() {
           onPress={() => setLanguageOpen(true)}
         />
         <NavRow
+          icon={Sigma}
+          label="Composio Integrations"
+          value="Notion, Calendar, 250+ Tools"
+          onPress={() => router.push("/(app)/settings/composio")}
+        />
+        <NavRow
           icon={Keyboard}
-          label="Voice keyboard"
-          value="Dictate in any app"
+          label={
+            Platform.OS === "android"
+              ? "Permissions & Cross-App Setup"
+              : "Voice keyboard"
+          }
+          value={
+            Platform.OS === "android"
+              ? "Overlay & keyboard detection"
+              : "Dictate in any app"
+          }
           onPress={() => router.push("/(app)/keyboard-setup")}
+        />
+        <NavRow
+          icon={RotateCcw}
+          label="Replay Setup Guide"
+          value="Permissions, API key & orb preferences"
+          onPress={() => {
+            setOnboardingCompleted(false);
+            router.replace("/onboarding");
+          }}
           last
         />
       </Card>
@@ -123,7 +174,7 @@ export default function SettingsScreen() {
               themeColor="mutedForeground"
               style={styles.aboutSubtitle}
             >
-              v0.0.1 · Voice typing that works everywhere
+              v{appVersion} · Voice typing that works everywhere
             </ThemedText>
           </View>
         </View>
@@ -139,55 +190,8 @@ export default function SettingsScreen() {
   );
 }
 
-function NavRow({
-  icon: Icon,
-  label,
-  value,
-  onPress,
-  last = false,
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-  onPress: () => void;
-  last?: boolean;
-}) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.navRow,
-        !last && {
-          borderBottomWidth: StyleSheet.hairlineWidth,
-          borderBottomColor: theme.border,
-        },
-        pressed && { opacity: 0.6 },
-      ]}
-    >
-      <Icon color={theme.mutedForeground} size={20} />
-      <View style={styles.navRowContent}>
-        <ThemedText style={styles.navRowLabel}>{label}</ThemedText>
-        <ThemedText themeColor="mutedForeground" style={styles.navRowValue}>
-          {value}
-        </ThemedText>
-      </View>
-      <ChevronRight color={theme.mutedForeground} size={18} />
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   navCard: { gap: 0, paddingVertical: Spacing.one },
-  navRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.three,
-    paddingVertical: Spacing.three - 2,
-  },
-  navRowContent: { flex: 1 },
-  navRowLabel: { fontFamily: Fonts.sansMedium, fontSize: 15 },
-  navRowValue: { fontSize: 13, marginTop: 1 },
   toggleTrack: {
     flexDirection: "row",
     borderRadius: Radius.lg,

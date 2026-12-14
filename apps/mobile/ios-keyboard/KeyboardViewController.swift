@@ -81,6 +81,7 @@ final class KeyboardViewController: UIInputViewController {
     private var lastInsertedAt: Double = 0
 
     private var micHost: UIHostingController<MicLink>?
+    private var sigmaHost: UIHostingController<SigmaAgentLink>?
     private let statusLabel = UILabel()
     private var hintLabel: UILabel?
     private var globeButton: UIButton?
@@ -206,6 +207,18 @@ final class KeyboardViewController: UIInputViewController {
         }, for: .touchDown)
         bottomRow.addArrangedSubview(space)
         spaceButton = space
+
+        // Sigma Agent key — opens Cadence Agent canvas via SwiftUI Link
+        let sigma = UIHostingController(
+            rootView: SigmaAgentLink(dark: isDark)
+        )
+        sigma.view.backgroundColor = .clear
+        sigma.view.translatesAutoresizingMaskIntoConstraints = false
+        addChild(sigma)
+        bottomRow.addArrangedSubview(sigma.view)
+        sigma.didMove(toParent: self)
+        sigmaHost = sigma
+        sigma.view.widthAnchor.constraint(equalToConstant: 42).isActive = true
 
         // Return key — insert a newline without switching keyboards
         let ret = UIButton(type: .system)
@@ -356,6 +369,7 @@ final class KeyboardViewController: UIInputViewController {
             : UIColor(white: 0.4, alpha: 1)
 
         micHost?.rootView = MicLink(destination: URL(string: "cadence://dictate")!, dark: dark)
+        sigmaHost?.rootView = SigmaAgentLink(dark: dark)
     }
 
     // MARK: - App-handoff transcript insertion
@@ -403,8 +417,8 @@ struct MicLink: View {
     let dark: Bool
 
     /// Olive accent, matching `mic-button.tsx` and DESIGN.md `--primary`.
-    private var olive: Color { Color(hex: dark ? 0x8AB62A : 0x6B8F12) }
-    private var iconColor: Color { Color(hex: dark ? 0x16140F : 0xFBF8EE) }
+    private var olive: Color { Color(hex: dark ? 0xD97757 : 0xC15F3D) }
+    private var iconColor: Color { Color(hex: 0xFFFFFF) }
 
     var body: some View {
         Link(destination: destination) {
@@ -418,6 +432,25 @@ struct MicLink: View {
                 // Soft olive glow lifts the mic off the paper (mirrors the
                 // shadow on the app's MicButton).
                 .shadow(color: olive.opacity(0.45), radius: 12, x: 0, y: 5)
+        }
+    }
+}
+
+/// The Sigma Agent key on the iOS keyboard extension. Deep-links into the Cadence
+/// agentic edit canvas.
+struct SigmaAgentLink: View {
+    let dark: Bool
+
+    private var terracotta: Color { Color(hex: dark ? 0xD97757 : 0xC15F3D) }
+
+    var body: some View {
+        Link(destination: URL(string: "cadence://agent")!) {
+            Text("Σ")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundColor(terracotta)
+                .frame(width: 42, height: 46)
+                .background(dark ? Color(white: 0.22) : Color(red: 0.68, green: 0.71, blue: 0.74))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
         }
     }
 }

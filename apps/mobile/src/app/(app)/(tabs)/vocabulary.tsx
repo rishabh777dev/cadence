@@ -1,6 +1,14 @@
 import { BookOpen, Pencil, Plus, Trash2 } from "lucide-react-native";
 import { useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from "react-native";
 
 import {
   Card,
@@ -28,10 +36,20 @@ export default function VocabularyScreen() {
   const editing = editingId !== null;
 
   const startAdd = () => {
-    setEditingId(null);
     setTerm("");
     setNotes("");
     setEditingId("new");
+  };
+
+  const confirmDelete = (entry: VocabEntry) => {
+    Alert.alert("Remove term?", `Remove "${entry.term}" from vocabulary?`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Remove",
+        style: "destructive",
+        onPress: () => removeVocab(entry.id),
+      },
+    ]);
   };
 
   const startEdit = (entry: VocabEntry) => {
@@ -61,140 +79,146 @@ export default function VocabularyScreen() {
       title="Vocabulary"
       subtitle="Names, jargon, and phrases Cadence should recognize. These bias speech recognition so tricky words come out right."
     >
-      {editing ? (
-        <Card>
-          <SectionTitle
-            icon={BookOpen}
-            title={editingId === "new" ? "Add term" : "Edit term"}
-          />
-          <TextInput
-            value={term}
-            onChangeText={setTerm}
-            maxLength={VOCAB_TERM_MAX}
-            placeholder="Term or phrase (e.g. Kubernetes)"
-            placeholderTextColor={theme.mutedForeground}
-            autoFocus
-            style={[
-              styles.input,
-              {
-                color: theme.foreground,
-                borderColor: theme.border,
-                backgroundColor: theme.background,
-              },
-            ]}
-          />
-          <TextInput
-            value={notes}
-            onChangeText={setNotes}
-            maxLength={VOCAB_NOTES_MAX}
-            placeholder="Notes (optional)"
-            placeholderTextColor={theme.mutedForeground}
-            multiline
-            style={[
-              styles.input,
-              styles.multiline,
-              {
-                color: theme.foreground,
-                borderColor: theme.border,
-                backgroundColor: theme.background,
-              },
-            ]}
-          />
-          <View style={styles.formActions}>
-            <Pressable
-              onPress={cancel}
-              style={[styles.btnOutline, { borderColor: theme.border }]}
-            >
-              <ThemedText style={styles.btnOutlineText}>Cancel</ThemedText>
-            </Pressable>
-            <Pressable
-              onPress={save}
-              disabled={!term.trim()}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        {editing ? (
+          <Card>
+            <SectionTitle
+              icon={BookOpen}
+              title={editingId === "new" ? "Add term" : "Edit term"}
+            />
+            <TextInput
+              value={term}
+              onChangeText={setTerm}
+              maxLength={VOCAB_TERM_MAX}
+              placeholder="Term or phrase (e.g. Kubernetes)"
+              placeholderTextColor={theme.mutedForeground}
+              autoFocus
               style={[
-                styles.btnPrimary,
+                styles.input,
                 {
-                  backgroundColor: theme.primary,
-                  opacity: term.trim() ? 1 : 0.5,
+                  color: theme.foreground,
+                  borderColor: theme.border,
+                  backgroundColor: theme.background,
                 },
               ]}
-            >
-              <ThemedText
+            />
+            <TextInput
+              value={notes}
+              onChangeText={setNotes}
+              maxLength={VOCAB_NOTES_MAX}
+              placeholder="Notes (optional)"
+              placeholderTextColor={theme.mutedForeground}
+              multiline
+              style={[
+                styles.input,
+                styles.multiline,
+                {
+                  color: theme.foreground,
+                  borderColor: theme.border,
+                  backgroundColor: theme.background,
+                },
+              ]}
+            />
+            <View style={styles.formActions}>
+              <Pressable
+                onPress={cancel}
+                style={[styles.btnOutline, { borderColor: theme.border }]}
+              >
+                <ThemedText style={styles.btnOutlineText}>Cancel</ThemedText>
+              </Pressable>
+              <Pressable
+                onPress={save}
+                disabled={!term.trim()}
                 style={[
-                  styles.btnPrimaryText,
-                  { color: theme.primaryForeground },
+                  styles.btnPrimary,
+                  {
+                    backgroundColor: theme.primary,
+                    opacity: term.trim() ? 1 : 0.5,
+                  },
                 ]}
               >
-                Save
-              </ThemedText>
-            </Pressable>
-          </View>
-        </Card>
-      ) : (
-        <Pressable
-          onPress={startAdd}
-          style={[styles.addButton, { borderColor: theme.primary }]}
-        >
-          <Plus color={theme.primary} size={18} />
-          <ThemedText style={[styles.addButtonText, { color: theme.primary }]}>
-            Add term
-          </ThemedText>
-        </Pressable>
-      )}
-
-      {vocabulary.length === 0 && !editing ? (
-        <Card>
-          <View style={styles.empty}>
-            <BookOpen color={theme.mutedForeground} size={22} />
-            <ThemedText themeColor="mutedForeground" style={styles.emptyText}>
-              No terms yet. Add names or jargon you dictate often.
-            </ThemedText>
-          </View>
-        </Card>
-      ) : null}
-
-      {vocabulary.length > 0 ? (
-        <Card style={styles.listCard}>
-          {vocabulary.map((entry, i) => (
-            <View key={entry.id}>
-              {i > 0 ? (
-                <View
-                  style={[styles.divider, { backgroundColor: theme.border }]}
-                />
-              ) : null}
-              <View style={styles.entryRow}>
-                <View style={styles.entryText}>
-                  <ThemedText style={styles.entryTerm} numberOfLines={1}>
-                    {entry.term}
-                  </ThemedText>
-                  {entry.notes ? (
-                    <ThemedText
-                      themeColor="mutedForeground"
-                      style={styles.entryNotes}
-                      numberOfLines={2}
-                    >
-                      {entry.notes}
-                    </ThemedText>
-                  ) : null}
-                </View>
-                <Pressable
-                  onPress={() => startEdit(entry)}
-                  hitSlop={8}
-                  style={styles.iconBtn}
+                <ThemedText
+                  style={[
+                    styles.btnPrimaryText,
+                    { color: theme.primaryForeground },
+                  ]}
                 >
-                  <Pencil color={theme.mutedForeground} size={17} />
-                </Pressable>
-                <Pressable
-                  onPress={() => removeVocab(entry.id)}
-                  hitSlop={8}
-                  style={styles.iconBtn}
-                >
-                  <Trash2 color={theme.destructive} size={17} />
-                </Pressable>
-              </View>
+                  Save
+                </ThemedText>
+              </Pressable>
             </View>
-          ))}
-        </Card>
-      ) : null}
+          </Card>
+        ) : (
+          <Pressable
+            onPress={startAdd}
+            style={[styles.addButton, { borderColor: theme.primary }]}
+          >
+            <Plus color={theme.primary} size={18} />
+            <ThemedText
+              style={[styles.addButtonText, { color: theme.primary }]}
+            >
+              Add term
+            </ThemedText>
+          </Pressable>
+        )}
+
+        {vocabulary.length === 0 && !editing ? (
+          <Card>
+            <View style={styles.empty}>
+              <BookOpen color={theme.mutedForeground} size={22} />
+              <ThemedText themeColor="mutedForeground" style={styles.emptyText}>
+                No terms yet. Add names or jargon you dictate often.
+              </ThemedText>
+            </View>
+          </Card>
+        ) : null}
+
+        {vocabulary.length > 0 ? (
+          <Card style={styles.listCard}>
+            {vocabulary.map((entry, i) => (
+              <View key={entry.id}>
+                {i > 0 ? (
+                  <View
+                    style={[styles.divider, { backgroundColor: theme.border }]}
+                  />
+                ) : null}
+                <View style={styles.entryRow}>
+                  <View style={styles.entryText}>
+                    <ThemedText style={styles.entryTerm} numberOfLines={1}>
+                      {entry.term}
+                    </ThemedText>
+                    {entry.notes ? (
+                      <ThemedText
+                        themeColor="mutedForeground"
+                        style={styles.entryNotes}
+                        numberOfLines={2}
+                      >
+                        {entry.notes}
+                      </ThemedText>
+                    ) : null}
+                  </View>
+                  <Pressable
+                    onPress={() => startEdit(entry)}
+                    hitSlop={8}
+                    style={styles.iconBtn}
+                  >
+                    <Pencil color={theme.mutedForeground} size={17} />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => confirmDelete(entry)}
+                    hitSlop={8}
+                    style={styles.iconBtn}
+                  >
+                    <Trash2 color={theme.destructive} size={17} />
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </Card>
+        ) : null}
+      </KeyboardAvoidingView>
     </TabScreenScaffold>
   );
 }

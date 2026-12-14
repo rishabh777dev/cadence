@@ -1,4 +1,33 @@
 # Changelog
+
+## 0.7.7
+
+### New Features ✨
+
+#### Mobile
+- **Liquid Glass UI Redesign**: Frosted translucent `GlassSurface` cards, `LiquidAmbientBackdrop`, and floating luminous capsule tab bar across screens.
+- **Crisp 1024px Vector Icons & Splash Screens**: Regenerated high-resolution launcher, adaptive foreground/monochrome, and light/dark splash assets.
+- **4-Step Guided Onboarding**: BYOK voice engine setup (Groq, OpenAI, Deepgram), corner Skip button, live permission status checks, expandable Android 13+ APK Restricted Settings guide, Android 13+ notification permission support, and interactive Floating Orb test pill.
+- **Native Android Floating Orb & Accessibility Service (`CadenceOverlay`)**: System-wide overlay with keyboard/text-field auto-detection, Tap-to-Dictate (`✓`/`✕`) and Press-and-Hold modes, long-press settings shortcut, and automatic text insertion.
+- **Deepgram Nova-3 STT & Agentic Mobile Magic Edit**: Added Deepgram transcription, upgraded Magic Edit tab, and added Composio settings.
+
+#### Desktop & Server
+- **Magic Edit History Filtering**: Added `session_type` (`all` / `dictation` / `magic-edit`) filter support across `@cadence-voice/validations`, `/api/history`, `/api/magic-edit`, and Desktop History (`magic-edit-history.ts`).
+
+### Bug Fixes 🐛
+
+#### Mobile
+- Fixed unresponsive floating bubble controls and added mode/visibility toggles (show when typing vs always docked).
+- Replaced unsupported `AbortSignal.timeout()` under Hermes and stabilized model discovery/context sharing in `models.ts`.
+- Added live `AppState` permission status refreshes and Android Restricted Settings / App Info quick links in onboarding and `keyboard-setup`.
+
+## 0.7.6
+
+- **Smarter Onboarding with BYOK & Corner Skip** (Desktop): Added BYOK setup and corner Skip during first launch, removing forced local model downloads.
+- **Point-Wise Formatting & Smart Brand Biasing**: Added automatic numbered-list formatting and technical/brand vocabulary biasing plus post-paste correction learning.
+- **160ms Audio Pre-Roll & Cloud-to-Local Failover**: Added AudioWorklet pre-roll/VAD trimming and automatic provider failover.
+- **Stability Fixes**: Fixed Magic Edit trailing spaces, Developer tone detection bugs, custom OpenAI STT endpoints, `whisper-server` startup races, Linux Right*/hotplug keys, and plugin guard headers.
+
 ## 0.6.0
 
 ### New Features ✨

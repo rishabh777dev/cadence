@@ -16,7 +16,17 @@
  */
 
 import * as SecureStore from "expo-secure-store";
-import { useCallback, useEffect, useState } from "react";
+import {
+  createContext,
+  createElement,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type DiscoveredModel,
   discoverProviderModels,
@@ -132,14 +142,26 @@ export const ALL_PROVIDERS: ProviderMeta[] = [
   },
 ];
 
-const PREF_PREFIX = "cadence_pref_";
-const PROVIDER_KEY = `${PREF_PREFIX}transcription_provider`;
-const CLEANUP_PROVIDER_KEY = `${PREF_PREFIX}cleanup_provider`;
-const CLEANUP_MODEL_KEY = `${PREF_PREFIX}cleanup_model`;
-const MAGIC_EDIT_LLM_PROVIDER_KEY = `${PREF_PREFIX}magic_edit_llm_provider`;
-const MAGIC_EDIT_LLM_MODEL_KEY = `${PREF_PREFIX}magic_edit_llm_model`;
-const MAGIC_EDIT_VOICE_PROVIDER_KEY = `${PREF_PREFIX}magic_edit_voice_provider`;
-const CUSTOM_SERVER_KEY = `${PREF_PREFIX}custom_server_url`;
+const PROVIDER_KEY = "transcription_provider";
+const VOICE_MODEL_KEY = "transcription_model";
+const CLEANUP_PROVIDER_KEY = "cleanup_provider";
+const CLEANUP_MODEL_KEY = "cleanup_model";
+const MAGIC_EDIT_LLM_PROVIDER_KEY = "magic_edit_llm_provider";
+const MAGIC_EDIT_LLM_MODEL_KEY = "magic_edit_llm_model";
+const MAGIC_EDIT_VOICE_PROVIDER_KEY = "magic_edit_voice_provider";
+const CUSTOM_SERVER_KEY = "custom_server_url";
+
+async function getModelPref(key: string): Promise<string | null> {
+  const val = await getPref(key);
+  if (val != null) return val;
+  // Migrate transparently from older double-prefixed keys (`cadence_pref_<key>`)
+  const legacy = await getPref(`cadence_pref_${key}`);
+  if (legacy != null) {
+    void setPref(key, legacy);
+    return legacy;
+  }
+  return null;
+}
 
 const SECURE_KEY_MAP: Record<ProviderId, string> = {
   groq: "cadence_key_groq",
@@ -150,6 +172,12 @@ const SECURE_KEY_MAP: Record<ProviderId, string> = {
   openrouter: "cadence_key_openrouter",
   deepgram: "cadence_key_deepgram",
   custom: "cadence_key_custom",
+};
+
+const DEFAULT_VOICE_MODEL: Record<TranscriptionProvider, string> = {
+  groq: "whisper-large-v3-turbo",
+  openai: "whisper-1",
+  deepgram: "nova-3",
 };
 
 /**
@@ -169,8 +197,9 @@ export async function getSecureApiKey(
     // fallback
   }
 
-  // 2. Local storage preference fallback
-  const localVal = await getPref(keyName);
+  // 2. Local storage preference fallback (checking canonical & legacy key)
+  const localVal =
+    (await getPref(`key_${normProvider}`)) ?? (await getPref(keyName));
   if (localVal?.trim()) return localVal.trim();
 
   // 3. Environment variables
@@ -326,11 +355,46 @@ export async function removeSecureApiKey(
   }
 }
 
+export interface ModelConfigContextValue {
+  provider: TranscriptionProvider;
+  voiceModel: string;
+  cleanupProvider: CleanupProviderId;
+  cleanupModel: string;
+  magicEditLlmProvider: string;
+  magicEditLlmModel: string;
+  magicEditVoiceProvider: string;
+  customServerUrl: string;
+  configuredKeys: Record<ProviderId, boolean>;
+  discoveredModels: Record<ProviderId, DiscoveredModel[]>;
+  discovering: Record<ProviderId, boolean>;
+  ready: boolean;
+  groqConfigured: boolean;
+  openAiConfigured: boolean;
+  setProvider: (next: TranscriptionProvider) => Promise<void>;
+  setVoiceModel: (next: string) => Promise<void>;
+  setCleanupProvider: (next: CleanupProviderId) => Promise<void>;
+  setCleanupModel: (next: string) => Promise<void>;
+  setMagicEditLlmProvider: (next: string) => Promise<void>;
+  setMagicEditLlmModel: (next: string) => Promise<void>;
+  setMagicEditVoiceProvider: (next: string) => Promise<void>;
+  setCustomServerUrl: (url: string) => Promise<void>;
+  saveApiKey: (targetProvider: ProviderId, key: string) => Promise<void>;
+  deleteApiKey: (targetProvider: ProviderId) => Promise<void>;
+  discoverModels: (targetProvider: ProviderId) => Promise<DiscoveredModel[]>;
+  refresh: () => Promise<void>;
+}
+
+const ModelConfigContext = createContext<ModelConfigContextValue | null>(null);
+
 /**
- * Main model config and discovery hook.
+ * Shared provider so Settings, Onboarding, Today, Magic Edit, and the Floating
+ * Bubble always reflect updated API keys, providers, and models immediately.
  */
-export function useModelConfig() {
+export function ModelConfigProvider({ children }: { children: ReactNode }) {
   const [provider, setProviderState] = useState<TranscriptionProvider>("groq");
+  const [voiceModel, setVoiceModelState] = useState<string>(
+    DEFAULT_VOICE_MODEL.groq,
+  );
   const [cleanupProvider, setCleanupProviderState] =
     useState<CleanupProviderId>("groq");
   const [cleanupModel, setCleanupModelState] = useState<string>(
@@ -344,6 +408,9 @@ export function useModelConfig() {
     useState<string>("auto");
 
   const [customServerUrl, setCustomServerUrlState] = useState("");
+  const customServerUrlRef = useRef("");
+  customServerUrlRef.current = customServerUrl;
+
   const [configuredKeys, setConfiguredKeys] = useState<
     Record<ProviderId, boolean>
   >({
@@ -359,16 +426,7 @@ export function useModelConfig() {
 
   const [discoveredModels, setDiscoveredModels] = useState<
     Record<ProviderId, DiscoveredModel[]>
-  >({
-    groq: FALLBACK_MODELS.groq,
-    openai: FALLBACK_MODELS.openai,
-    anthropic: FALLBACK_MODELS.anthropic,
-    google: FALLBACK_MODELS.google,
-    mistral: FALLBACK_MODELS.mistral,
-    openrouter: FALLBACK_MODELS.openrouter,
-    deepgram: FALLBACK_MODELS.deepgram,
-    custom: FALLBACK_MODELS.custom,
-  });
+  >({ ...FALLBACK_MODELS });
 
   const [discovering, setDiscovering] = useState<Record<ProviderId, boolean>>({
     groq: false,
@@ -384,20 +442,23 @@ export function useModelConfig() {
   const [ready, setReady] = useState(false);
 
   const refresh = useCallback(async () => {
-    const p = (await getPref(PROVIDER_KEY)) as TranscriptionProvider | null;
-    const cp = (await getPref(
-      CLEANUP_PROVIDER_KEY,
-    )) as CleanupProviderId | null;
-    const cm = (await getPref(CLEANUP_MODEL_KEY)) as string | null;
-    const melp = (await getPref(MAGIC_EDIT_LLM_PROVIDER_KEY)) as string | null;
-    const melm = (await getPref(MAGIC_EDIT_LLM_MODEL_KEY)) as string | null;
-    const mevp = (await getPref(MAGIC_EDIT_VOICE_PROVIDER_KEY)) as
-      | string
-      | null;
-    const s = (await getPref(CUSTOM_SERVER_KEY)) ?? "";
+    const [p, vm, cp, cm, melp, melm, mevp, s] = await Promise.all([
+      getModelPref(PROVIDER_KEY),
+      getModelPref(VOICE_MODEL_KEY),
+      getModelPref(CLEANUP_PROVIDER_KEY),
+      getModelPref(CLEANUP_MODEL_KEY),
+      getModelPref(MAGIC_EDIT_LLM_PROVIDER_KEY),
+      getModelPref(MAGIC_EDIT_LLM_MODEL_KEY),
+      getModelPref(MAGIC_EDIT_VOICE_PROVIDER_KEY),
+      getModelPref(CUSTOM_SERVER_KEY),
+    ]);
 
-    if (p) setProviderState(p);
-    if (cp) setCleanupProviderState(cp);
+    const resolvedVoiceProv: TranscriptionProvider =
+      p === "openai" || p === "deepgram" || p === "groq" ? p : "groq";
+    setProviderState(resolvedVoiceProv);
+    setVoiceModelState(vm?.trim() || DEFAULT_VOICE_MODEL[resolvedVoiceProv]);
+
+    if (cp) setCleanupProviderState(cp as CleanupProviderId);
 
     // Normalize legacy cleanupModel string if needed
     if (cm) {
@@ -417,9 +478,10 @@ export function useModelConfig() {
     if (melp) setMagicEditLlmProviderState(melp);
     if (melm) setMagicEditLlmModelState(melm);
     if (mevp) setMagicEditVoiceProviderState(mevp);
-    setCustomServerUrlState(s);
+    const serverUrl = s ?? "";
+    setCustomServerUrlState(serverUrl);
 
-    // Check all keys
+    // Check all keys and load cached models without depending on discoveredModels state
     const nextConfigured: Record<ProviderId, boolean> = {
       groq: false,
       openai: false,
@@ -428,27 +490,32 @@ export function useModelConfig() {
       mistral: false,
       openrouter: false,
       deepgram: false,
-      custom: Boolean(s?.trim()),
+      custom: Boolean(serverUrl.trim()),
     };
 
-    const nextDiscovered = { ...discoveredModels };
+    const nextDiscovered: Record<ProviderId, DiscoveredModel[]> = {
+      ...FALLBACK_MODELS,
+    };
 
-    for (const item of ALL_PROVIDERS) {
-      const k = await getSecureApiKey(item.id);
-      nextConfigured[item.id] =
-        Boolean(k?.trim()) || (item.id === "custom" && Boolean(s?.trim()));
-
-      // Load cached models
-      const cached = await getCachedModels(item.id);
-      if (cached.length > 0) {
-        nextDiscovered[item.id] = cached;
-      }
-    }
+    await Promise.all(
+      ALL_PROVIDERS.map(async (item) => {
+        const [k, cached] = await Promise.all([
+          getSecureApiKey(item.id),
+          getCachedModels(item.id),
+        ]);
+        nextConfigured[item.id] =
+          Boolean(k?.trim()) ||
+          (item.id === "custom" && Boolean(serverUrl.trim()));
+        if (cached.length > 0) {
+          nextDiscovered[item.id] = cached;
+        }
+      }),
+    );
 
     setConfiguredKeys(nextConfigured);
     setDiscoveredModels(nextDiscovered);
     setReady(true);
-  }, [discoveredModels]);
+  }, []);
 
   useEffect(() => {
     void refresh();
@@ -456,7 +523,17 @@ export function useModelConfig() {
 
   const setProvider = useCallback(async (next: TranscriptionProvider) => {
     setProviderState(next);
-    await setPref(PROVIDER_KEY, next);
+    const defaultModel = DEFAULT_VOICE_MODEL[next];
+    setVoiceModelState(defaultModel);
+    await Promise.all([
+      setPref(PROVIDER_KEY, next),
+      setPref(VOICE_MODEL_KEY, defaultModel),
+    ]);
+  }, []);
+
+  const setVoiceModel = useCallback(async (next: string) => {
+    setVoiceModelState(next);
+    await setPref(VOICE_MODEL_KEY, next);
   }, []);
 
   const setCleanupProvider = useCallback(async (next: CleanupProviderId) => {
@@ -489,37 +566,30 @@ export function useModelConfig() {
     await setPref(CUSTOM_SERVER_KEY, url);
   }, []);
 
-  /**
-   * Run live model discovery for a given provider.
-   */
-  const discoverModels = useCallback(
-    async (targetProvider: ProviderId) => {
-      setDiscovering((prev) => ({ ...prev, [targetProvider]: true }));
-      try {
-        const key = await getSecureApiKey(targetProvider);
-        const models = await discoverProviderModels(
-          targetProvider,
-          key,
-          customServerUrl,
-        );
-        setDiscoveredModels((prev) => ({
-          ...prev,
-          [targetProvider]: models,
-        }));
-        return models;
-      } finally {
-        setDiscovering((prev) => ({ ...prev, [targetProvider]: false }));
-      }
-    },
-    [customServerUrl],
-  );
+  const discoverModels = useCallback(async (targetProvider: ProviderId) => {
+    setDiscovering((prev) => ({ ...prev, [targetProvider]: true }));
+    try {
+      const key = await getSecureApiKey(targetProvider);
+      const models = await discoverProviderModels(
+        targetProvider,
+        key,
+        customServerUrlRef.current,
+      );
+      setDiscoveredModels((prev) => ({
+        ...prev,
+        [targetProvider]: models,
+      }));
+      return models;
+    } finally {
+      setDiscovering((prev) => ({ ...prev, [targetProvider]: false }));
+    }
+  }, []);
 
   const saveApiKey = useCallback(
     async (targetProvider: ProviderId, key: string) => {
       await setSecureApiKey(targetProvider, key.trim());
       await refresh();
-      // Auto-discover models after saving key
-      void discoverModels(targetProvider);
+      await discoverModels(targetProvider);
     },
     [refresh, discoverModels],
   );
@@ -532,33 +602,71 @@ export function useModelConfig() {
     [refresh],
   );
 
-  return {
-    provider,
-    cleanupProvider,
-    cleanupModel,
-    magicEditLlmProvider,
-    magicEditLlmModel,
-    magicEditVoiceProvider,
-    customServerUrl,
-    configuredKeys,
-    discoveredModels,
-    discovering,
-    ready,
+  const value = useMemo<ModelConfigContextValue>(
+    () => ({
+      provider,
+      voiceModel,
+      cleanupProvider,
+      cleanupModel,
+      magicEditLlmProvider,
+      magicEditLlmModel,
+      magicEditVoiceProvider,
+      customServerUrl,
+      configuredKeys,
+      discoveredModels,
+      discovering,
+      ready,
+      groqConfigured: configuredKeys.groq,
+      openAiConfigured: configuredKeys.openai,
+      setProvider,
+      setVoiceModel,
+      setCleanupProvider,
+      setCleanupModel,
+      setMagicEditLlmProvider,
+      setMagicEditLlmModel,
+      setMagicEditVoiceProvider,
+      setCustomServerUrl,
+      saveApiKey,
+      deleteApiKey,
+      discoverModels,
+      refresh,
+    }),
+    [
+      provider,
+      voiceModel,
+      cleanupProvider,
+      cleanupModel,
+      magicEditLlmProvider,
+      magicEditLlmModel,
+      magicEditVoiceProvider,
+      customServerUrl,
+      configuredKeys,
+      discoveredModels,
+      discovering,
+      ready,
+      setProvider,
+      setVoiceModel,
+      setCleanupProvider,
+      setCleanupModel,
+      setMagicEditLlmProvider,
+      setMagicEditLlmModel,
+      setMagicEditVoiceProvider,
+      setCustomServerUrl,
+      saveApiKey,
+      deleteApiKey,
+      discoverModels,
+      refresh,
+    ],
+  );
 
-    // Legacy backwards-compatibility flags
-    groqConfigured: configuredKeys.groq,
-    openAiConfigured: configuredKeys.openai,
+  return createElement(ModelConfigContext.Provider, { value }, children);
+}
 
-    setProvider,
-    setCleanupProvider,
-    setCleanupModel,
-    setMagicEditLlmProvider,
-    setMagicEditLlmModel,
-    setMagicEditVoiceProvider,
-    setCustomServerUrl,
-    saveApiKey,
-    deleteApiKey,
-    discoverModels,
-    refresh,
-  };
+/** Main model config and discovery hook backed by shared context. */
+export function useModelConfig(): ModelConfigContextValue {
+  const ctx = useContext(ModelConfigContext);
+  if (!ctx) {
+    throw new Error("useModelConfig must be used within a ModelConfigProvider");
+  }
+  return ctx;
 }

@@ -1,7 +1,15 @@
 import { Check } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import {
+  AppState,
+  Linking,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
 
+import { AndroidAccessibilityGuide } from "@/components/android-accessibility-guide";
 import { SettingsScreenScaffold } from "@/components/settings-ui";
 import { ThemedText } from "@/components/themed-text";
 import { Fonts, Radius, Spacing } from "@/constants/theme";
@@ -11,8 +19,17 @@ import {
   type MicPermission,
   requestMicPermission,
 } from "@/lib/audio/recorder";
+import {
+  hasOverlayPermission,
+  isAccessibilityEnabled,
+  isOverlayNativeAvailable,
+  openAccessibilitySettings,
+  requestOverlayPermission,
+  startOverlayService,
+} from "@/lib/overlay-sync";
+import { useSettings } from "@/lib/settings";
 
-const STEPS = [
+const IOS_STEPS = [
   "Grant microphone access below (Cadence records your voice when you dictate).",
   "Open Settings › General › Keyboard › Keyboards.",
   "Tap “Add New Keyboard…” and choose Cadence.",
@@ -20,13 +37,40 @@ const STEPS = [
   "In any app, switch to the Cadence keyboard and tap the mic to dictate.",
 ];
 
+const ANDROID_STEPS = [
+  "Grant microphone access so Cadence can listen when you tap or hold the floating orb.",
+  "Allow “Display over other apps” so the orb floats over WhatsApp, Slack, Gmail, and browsers.",
+  "Enable “Cadence Voice Typing Assistant” in Accessibility so the orb appears automatically when a keyboard opens and inserts dictated text into fields.",
+];
+
 export default function KeyboardSetupScreen() {
   const theme = useTheme();
+  const { settings } = useSettings();
   const [micStatus, setMicStatus] = useState<MicPermission>("undetermined");
+  const [overlayGranted, setOverlayGranted] = useState(false);
+  const [accessibilityGranted, setAccessibilityGranted] = useState(false);
+
+  const refresh = useCallback(async () => {
+    const mic = await checkMicPermission();
+    setMicStatus(mic);
+    if (Platform.OS === "android" && isOverlayNativeAvailable()) {
+      const ov = hasOverlayPermission();
+      const acc = isAccessibilityEnabled();
+      setOverlayGranted(ov);
+      setAccessibilityGranted(acc);
+      if (ov && settings.floatingBubbleEnabled) {
+        startOverlayService();
+      }
+    }
+  }, [settings.floatingBubbleEnabled]);
 
   useEffect(() => {
-    void checkMicPermission().then(setMicStatus);
-  }, []);
+    void refresh();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void refresh();
+    });
+    return () => sub.remove();
+  }, [refresh]);
 
   const grantMic = useCallback(async () => {
     const status =
@@ -34,14 +78,23 @@ export default function KeyboardSetupScreen() {
         ? "granted"
         : await requestMicPermission();
     setMicStatus(status);
-    // If already denied, the prompt won't show again — send them to Settings.
     if (status === "denied") void Linking.openSettings();
   }, []);
 
+  const steps = Platform.OS === "android" ? ANDROID_STEPS : IOS_STEPS;
+
   return (
     <SettingsScreenScaffold
-      title="Cadence Voice Keyboard"
-      subtitle="Add the Cadence keyboard once, then use it in any app. Tap the mic and Cadence opens to capture your voice, then drops the transcript straight back into the field. Full Access lets the keyboard talk to Cadence and insert your text."
+      title={
+        Platform.OS === "android"
+          ? "Cross-App Voice Setup"
+          : "Cadence Voice Keyboard"
+      }
+      subtitle={
+        Platform.OS === "android"
+          ? "Enable Microphone, Display Over Other Apps, and Accessibility once so the floating Cadence orb pops up whenever you type in any app."
+          : "Add the Cadence keyboard once, then use it in any app. Tap the mic and Cadence opens to capture your voice, then drops the transcript straight back into the field."
+      }
     >
       <Pressable
         onPress={grantMic}
@@ -72,8 +125,71 @@ export default function KeyboardSetupScreen() {
         )}
       </Pressable>
 
+      {Platform.OS === "android" && (
+        <>
+          <Pressable
+            onPress={() => requestOverlayPermission()}
+            style={[
+              styles.micRow,
+              {
+                borderColor: overlayGranted ? theme.primary : theme.border,
+              },
+            ]}
+          >
+            <View style={styles.switchLabel}>
+              <ThemedText style={styles.rowLabel}>
+                Display over other apps
+              </ThemedText>
+              <ThemedText themeColor="mutedForeground" style={styles.rowHint}>
+                {overlayGranted
+                  ? "Enabled — orb floats cleanly across apps."
+                  : "Tap to open Android overlay permission settings."}
+              </ThemedText>
+            </View>
+            {overlayGranted ? (
+              <Check color={theme.primary} size={18} />
+            ) : (
+              <ThemedText type="eyebrow" themeColor="primary">
+                Allow
+              </ThemedText>
+            )}
+          </Pressable>
+
+          <Pressable
+            onPress={() => openAccessibilitySettings()}
+            style={[
+              styles.micRow,
+              {
+                borderColor: accessibilityGranted
+                  ? theme.primary
+                  : theme.border,
+              },
+            ]}
+          >
+            <View style={styles.switchLabel}>
+              <ThemedText style={styles.rowLabel}>
+                Keyboard & field detection (Accessibility)
+              </ThemedText>
+              <ThemedText themeColor="mutedForeground" style={styles.rowHint}>
+                {accessibilityGranted
+                  ? "Active — detects keyboards & auto-pastes into fields."
+                  : "Enable “Cadence Voice Typing Assistant” in Installed Apps."}
+              </ThemedText>
+            </View>
+            {accessibilityGranted ? (
+              <Check color={theme.primary} size={18} />
+            ) : (
+              <ThemedText type="eyebrow" themeColor="primary">
+                Enable
+              </ThemedText>
+            )}
+          </Pressable>
+          <AndroidAccessibilityGuide visible={!accessibilityGranted} />
+        </>
+      )}
+
       <View style={styles.steps}>
-        {STEPS.map((step, i) => (
+        {steps.map((step, i) => (
           <View key={step} style={styles.step}>
             <View style={[styles.badge, { backgroundColor: theme.accent }]}>
               <ThemedText
@@ -87,16 +203,18 @@ export default function KeyboardSetupScreen() {
         ))}
       </View>
 
-      <Pressable
-        onPress={() => void Linking.openSettings()}
-        style={[styles.cta, { backgroundColor: theme.primary }]}
-      >
-        <ThemedText
-          style={[styles.ctaText, { color: theme.primaryForeground }]}
+      {Platform.OS === "ios" && (
+        <Pressable
+          onPress={() => void Linking.openSettings()}
+          style={[styles.cta, { backgroundColor: theme.primary }]}
         >
-          Open Settings
-        </ThemedText>
-      </Pressable>
+          <ThemedText
+            style={[styles.ctaText, { color: theme.primaryForeground }]}
+          >
+            Open Settings
+          </ThemedText>
+        </Pressable>
+      )}
     </SettingsScreenScaffold>
   );
 }

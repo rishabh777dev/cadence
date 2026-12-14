@@ -1,0 +1,7 @@
+{
+  "name": "cadence-overlay",
+  "version": "1.0.0",
+  "description": "Android system-wide floating dictation orb, keyboard/text-field detector, and direct text insertion",
+  "main": "index.ts",
+  "private": true
+}

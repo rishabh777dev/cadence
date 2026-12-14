@@ -7,11 +7,11 @@ import {
   Mic,
   RefreshCw,
   Server,
-  Sparkles,
+  Sigma,
   Trash2,
   Wand2,
 } from "lucide-react-native";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -92,14 +92,17 @@ export default function ModelsSettingsScreen() {
   const theme = useTheme();
   const {
     provider,
+    voiceModel,
     cleanupProvider,
     cleanupModel,
     magicEditLlmProvider,
+    magicEditLlmModel,
     customServerUrl,
     configuredKeys,
     discoveredModels,
     discovering,
     setProvider,
+    setVoiceModel,
     setCleanupProvider,
     setCleanupModel,
     setMagicEditLlmProvider,
@@ -120,6 +123,10 @@ export default function ModelsSettingsScreen() {
   const [customUrlInput, setCustomUrlInput] = useState(customServerUrl);
   const [customModelInput, setCustomModelInput] = useState("");
   const [savingKey, setSavingKey] = useState(false);
+
+  useEffect(() => {
+    setCustomUrlInput(customServerUrl);
+  }, [customServerUrl]);
 
   // Switch active mode (Transcription vs Clean-up)
   const handleSelectMode = (mode: "transcription" | "cleanup") => {
@@ -162,7 +169,7 @@ export default function ModelsSettingsScreen() {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       Alert.alert(
         "Saved",
-        `${currentTargetProvider.toUpperCase()} API key saved securely. Live models discovered.`,
+        `${currentTargetProvider.toUpperCase()} API key saved securely.`,
       );
     } catch {
       Alert.alert("Error", `Could not save ${currentTargetProvider} key.`);
@@ -333,7 +340,7 @@ export default function ModelsSettingsScreen() {
         >
           <View style={styles.boxHeaderRow}>
             <View style={styles.boxTagRow}>
-              <Sparkles
+              <Sigma
                 size={12}
                 color={
                   activeMode === "cleanup"
@@ -580,45 +587,63 @@ export default function ModelsSettingsScreen() {
 
             {/* Models list */}
             <View style={styles.list}>
-              {currentAvailableModels.map((m) => (
-                <Pressable
-                  key={m.id}
-                  onPress={() => {
-                    // Current voice provider uses selected default
-                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  }}
-                  style={[
-                    styles.modelOptionCard,
-                    {
-                      borderColor: theme.primary,
-                      backgroundColor: theme.accent,
-                    },
-                  ]}
-                >
-                  <View style={styles.modelOptionContent}>
-                    <ThemedText style={styles.modelOptionTitle}>
-                      {m.name || m.id}
-                    </ThemedText>
-                    <ThemedText
-                      themeColor="mutedForeground"
-                      style={styles.modelOptionDesc}
-                    >
-                      {m.description ||
-                        `Active speech recognition model (${m.id})`}
-                    </ThemedText>
-                  </View>
-                  <View style={styles.modelActiveCheck}>
-                    <Check size={14} color={theme.primary} />
-                  </View>
-                </Pressable>
-              ))}
+              {currentAvailableModels.map((m) => {
+                const isSelected = voiceModel === m.id;
+                return (
+                  <Pressable
+                    key={m.id}
+                    onPress={() => {
+                      void setVoiceModel(m.id);
+                      void Haptics.impactAsync(
+                        Haptics.ImpactFeedbackStyle.Light,
+                      );
+                    }}
+                    style={[
+                      styles.modelOptionCard,
+                      {
+                        borderColor: isSelected ? theme.primary : theme.border,
+                        backgroundColor: isSelected
+                          ? theme.accent
+                          : "transparent",
+                      },
+                    ]}
+                  >
+                    <View style={styles.modelOptionContent}>
+                      <ThemedText
+                        style={[
+                          styles.modelOptionTitle,
+                          {
+                            color: isSelected
+                              ? theme.primary
+                              : theme.foreground,
+                            fontWeight: isSelected ? "700" : "500",
+                          },
+                        ]}
+                      >
+                        {m.name || m.id}
+                      </ThemedText>
+                      <ThemedText
+                        themeColor="mutedForeground"
+                        style={styles.modelOptionDesc}
+                      >
+                        {m.description || `Speech recognition model (${m.id})`}
+                      </ThemedText>
+                    </View>
+                    {isSelected ? (
+                      <View style={styles.modelActiveCheck}>
+                        <Check size={14} color={theme.primary} />
+                      </View>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
         ) : (
           /* ================= CLEAN-UP CONFIGURATION ================= */
           <View>
             <SectionTitle
-              icon={Sparkles}
+              icon={Sigma}
               title="Clean-up Intelligence (Post-Processing)"
             />
             <ThemedText themeColor="mutedForeground" style={styles.sectionLead}>
@@ -1047,13 +1072,13 @@ export default function ModelsSettingsScreen() {
                 <Pressable
                   key={p}
                   onPress={() => {
-                    setMagicEditLlmProvider(p);
+                    void setMagicEditLlmProvider(p);
                     const def =
                       p === "auto"
                         ? ""
                         : ALL_PROVIDERS.find((meta) => meta.id === p)
                             ?.defaultLlmModel || "";
-                    setMagicEditLlmModel(def);
+                    void setMagicEditLlmModel(def);
                     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                   }}
                   style={[
@@ -1084,14 +1109,74 @@ export default function ModelsSettingsScreen() {
             })}
           </View>
         </ScrollView>
+
+        {magicEditLlmProvider !== "auto" && (
+          <View style={styles.list}>
+            {(discoveredModels[magicEditLlmProvider as ProviderId] || [])
+              .filter((m) => m.type === "llm")
+              .slice(0, 6)
+              .map((m) => {
+                const selectedModel = magicEditLlmModel === m.id;
+                return (
+                  <Pressable
+                    key={m.id}
+                    onPress={() => {
+                      void setMagicEditLlmModel(m.id);
+                      void Haptics.impactAsync(
+                        Haptics.ImpactFeedbackStyle.Light,
+                      );
+                    }}
+                    style={[
+                      styles.modelOptionCard,
+                      {
+                        borderColor: selectedModel
+                          ? theme.primary
+                          : theme.border,
+                        backgroundColor: selectedModel
+                          ? theme.accent
+                          : "transparent",
+                      },
+                    ]}
+                  >
+                    <View style={styles.modelOptionContent}>
+                      <ThemedText
+                        style={[
+                          styles.modelOptionTitle,
+                          {
+                            color: selectedModel
+                              ? theme.primary
+                              : theme.foreground,
+                            fontWeight: selectedModel ? "700" : "500",
+                          },
+                        ]}
+                      >
+                        {m.name || m.id}
+                      </ThemedText>
+                      <ThemedText
+                        themeColor="mutedForeground"
+                        style={styles.modelOptionDesc}
+                      >
+                        {m.description || `ID: ${m.id}`}
+                      </ThemedText>
+                    </View>
+                    {selectedModel ? (
+                      <View style={styles.modelActiveCheck}>
+                        <Check size={14} color={theme.primary} />
+                      </View>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+          </View>
+        )}
       </Card>
 
-      {/* 4. Serverless Architecture */}
+      {/* 4. Direct Architecture */}
       <Card>
-        <SectionTitle icon={Server} title="Serverless Architecture" />
+        <SectionTitle icon={Server} title="Direct BYOK Engine" />
         <ThemedText themeColor="mutedForeground" style={styles.sectionLead}>
-          100% direct client-side speech recognition & LLM completions. Zero
-          cold-start delays. Data synced to Supabase.
+          Direct client-side speech recognition & AI cleanup using your own keys
+          with zero middleman latency.
         </ThemedText>
       </Card>
     </SettingsScreenScaffold>

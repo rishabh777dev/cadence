@@ -1,28 +1,33 @@
 /**
- * Bottom navigation bar.
+ * Liquid Glass Bottom Navigation Bar.
  *
- * Five equally-weighted icon buttons: History · Vocab · Home · Tone · Dict,
- * with Home centered. Transparent (no capsule / blur background), sitting
- * close to the bottom edge. The active tab tints olive; no text labels and no
- * active dot — color alone signals selection.
- *
- * Recording lives on the Home screen itself; the center Home button is simply
- * how you return to it from any other tab.
+ * Floating frosted pill matching Apple/Liquid Glass aesthetics:
+ * the active destination expands into an inner luminous glass capsule
+ * displaying icon + label while inactive tabs remain minimal icons.
  */
 
-import type { BottomTabBarProps } from "expo-router/build/react-navigation/bottom-tabs";
+export interface FloatingTabBarProps {
+  state: any;
+  navigation?: any;
+  navigateToTab?: (routeKey: string) => void;
+  emitter?: any;
+  descriptors?: any;
+}
+
 import {
   BookOpen,
   Home,
   type LucideIcon,
   Replace,
+  Sigma,
   Sliders,
-  Sparkles,
 } from "lucide-react-native";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Radius, Spacing } from "@/constants/theme";
+import { GlassSurface } from "@/components/glass";
+import { ThemedText } from "@/components/themed-text";
+import { Fonts, Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
 
 interface NavSpec {
@@ -31,10 +36,9 @@ interface NavSpec {
   icon: LucideIcon;
 }
 
-// Today · Magic Edit · Tone · Vocab · Dict
 const ITEMS: NavSpec[] = [
-  { name: "index", label: "Today", icon: Home },
-  { name: "magic-edit", label: "Magic Edit", icon: Sparkles },
+  { name: "index", label: "Home", icon: Home },
+  { name: "magic-edit", label: "Edit", icon: Sigma },
   { name: "tone", label: "Tone", icon: Sliders },
   { name: "vocabulary", label: "Vocab", icon: BookOpen },
   { name: "dictionary", label: "Dict", icon: Replace },
@@ -58,34 +62,69 @@ function NavButton({
       accessibilityState={focused ? { selected: true } : {}}
       accessibilityLabel={spec.label}
       onPress={onPress}
-      hitSlop={10}
-      style={styles.navButton}
+      hitSlop={8}
+      style={({ pressed }) => [
+        focused ? styles.navButtonFocused : styles.navButton,
+        pressed && { opacity: 0.75 },
+      ]}
     >
-      <Icon
-        color={focused ? theme.primary : theme.mutedForeground}
-        size={24}
-        strokeWidth={focused ? 2.4 : 2}
-      />
+      {focused ? (
+        <GlassSurface
+          variant="pill"
+          borderRadius={Radius.full}
+          style={styles.activePillInner}
+        >
+          <Icon color={theme.foreground} size={18} strokeWidth={2.3} />
+          <ThemedText
+            style={[styles.activeLabel, { color: theme.foreground }]}
+            numberOfLines={1}
+          >
+            {spec.label}
+          </ThemedText>
+        </GlassSurface>
+      ) : (
+        <Icon color={theme.mutedForeground} size={21} strokeWidth={1.9} />
+      )}
     </Pressable>
   );
 }
 
-export function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
-  const theme = useTheme();
+export function FloatingTabBar({
+  state,
+  navigation,
+  navigateToTab,
+  emitter,
+}: FloatingTabBarProps) {
   const insets = useSafeAreaInsets();
-
   const focusedName = state.routes[state.index]?.name;
 
   const go = (name: string) => {
-    const target = state.routes.find((r) => r.name === name);
+    const target = state.routes.find(
+      (r: { key: string; name: string }) => r.name === name,
+    );
     if (!target) return;
-    const event = navigation.emit({
-      type: "tabPress",
-      target: target.key,
-      canPreventDefault: true,
-    });
-    if (focusedName !== name && !event.defaultPrevented) {
-      navigation.navigate(name);
+
+    if (navigateToTab) {
+      const event = emitter?.emit?.({
+        type: "tabPress",
+        target: target.key,
+        canPreventDefault: true,
+      });
+      if (focusedName !== name && !event?.defaultPrevented) {
+        navigateToTab(target.key);
+      }
+      return;
+    }
+
+    if (navigation?.emit) {
+      const event = navigation.emit({
+        type: "tabPress",
+        target: target.key,
+        canPreventDefault: true,
+      });
+      if (focusedName !== name && !event?.defaultPrevented) {
+        navigation.navigate(name);
+      }
     }
   };
 
@@ -95,20 +134,11 @@ export function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
       style={[
         styles.wrap,
         {
-          // Sit just above the home indicator / bottom edge.
-          paddingBottom: Math.max(insets.bottom - 10, 4),
+          paddingBottom: Math.max(insets.bottom - 4, 10),
         },
       ]}
     >
-      <View
-        style={[
-          styles.pill,
-          {
-            backgroundColor: withAlpha(theme.card, 0.92),
-            borderColor: theme.border,
-          },
-        ]}
-      >
+      <GlassSurface variant="floating" borderRadius={30} style={styles.pill}>
         {ITEMS.map((spec) => (
           <NavButton
             key={spec.name}
@@ -117,20 +147,10 @@ export function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
             onPress={() => go(spec.name)}
           />
         ))}
-      </View>
+      </GlassSurface>
     </View>
   );
 }
-
-/** Append an alpha channel to a #rrggbb hex color. */
-function withAlpha(hex: string, alpha: number): string {
-  const a = Math.round(Math.max(0, Math.min(1, alpha)) * 255)
-    .toString(16)
-    .padStart(2, "0");
-  return `${hex}${a}`;
-}
-
-const BAR_HEIGHT = 52;
 
 const styles = StyleSheet.create({
   wrap: {
@@ -146,15 +166,33 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     width: "100%",
-    height: BAR_HEIGHT,
-    paddingHorizontal: Spacing.four,
-    borderRadius: Radius.full,
-    borderWidth: 1,
+    height: 58,
+    paddingHorizontal: 8,
   },
   navButton: {
     flex: 1,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: Spacing.two,
+  },
+  navButtonFocused: {
+    flex: 1.45,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  activePillInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    height: 42,
+    width: "100%",
+    paddingHorizontal: 10,
+  },
+  activeLabel: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 12.5,
+    letterSpacing: 0.1,
   },
 });

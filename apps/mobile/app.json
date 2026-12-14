@@ -2,7 +2,7 @@
   "expo": {
     "name": "Cadence",
     "slug": "cadence",
-    "version": "0.7.1",
+    "version": "0.7.7",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": ["cadence", "freestyle"],
@@ -22,12 +22,18 @@
         "RECORD_AUDIO",
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+        "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.VIBRATE"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#18181B",
-        "foregroundImage": "./assets/images/cadence-mark.png"
+        "foregroundImage": "./assets/images/cadence-mark.png",
+        "monochromeImage": "./assets/images/cadence-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
     },
@@ -46,7 +52,11 @@
         {
           "backgroundColor": "#FAF7F2",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 120
+          "imageWidth": 180,
+          "dark": {
+            "backgroundColor": "#121211",
+            "image": "./assets/images/splash-icon-dark.png"
+          }
         }
       ],
       [
@@ -60,7 +70,9 @@
       "expo-asset",
       "./plugins/withKeyboardExtension",
       "./plugins/withPodResourceBundleSigning",
-      "expo-font"
+      "expo-font",
+      "@sentry/react-native",
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": true,

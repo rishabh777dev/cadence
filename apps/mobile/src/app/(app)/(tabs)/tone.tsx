@@ -1,5 +1,5 @@
-import { Sparkles } from "lucide-react-native";
-import { useState } from "react";
+import { Sigma } from "lucide-react-native";
+import { useEffect, useState } from "react";
 import { StyleSheet, TextInput, View } from "react-native";
 
 import {
@@ -27,6 +27,7 @@ export default function ToneScreen() {
   const theme = useTheme();
   const {
     settings,
+    ready,
     setCleanup,
     setIntensity,
     setCustomPrompt,
@@ -36,9 +37,13 @@ export default function ToneScreen() {
     setOverallTone,
   } = useSettings();
 
-  // Local draft for the custom prompt so typing doesn't thrash storage; commit
-  // on blur. Seeded from the persisted value.
+  // Local draft synced once persisted settings hydrate on cold launch.
   const [draftPrompt, setDraftPrompt] = useState(settings.customPrompt);
+  useEffect(() => {
+    if (ready) {
+      setDraftPrompt(settings.customPrompt);
+    }
+  }, [ready, settings.customPrompt]);
 
   return (
     <TabScreenScaffold
@@ -47,7 +52,7 @@ export default function ToneScreen() {
     >
       {/* Cleanup on/off */}
       <Card>
-        <SectionTitle icon={Sparkles} title="Cleanup" />
+        <SectionTitle icon={Sigma} title="Cleanup" />
         <OptionCard
           label="Polish my words"
           hint="Removes filler and fixes punctuation with AI."
@@ -66,7 +71,7 @@ export default function ToneScreen() {
         <>
           {/* Intensity */}
           <Card>
-            <SectionTitle icon={Sparkles} title="Intensity" />
+            <SectionTitle icon={Sigma} title="Intensity" />
             {INTENSITY_OPTIONS.map((opt) => (
               <OptionCard
                 key={opt.value}
@@ -114,7 +119,7 @@ export default function ToneScreen() {
 
           {/* Tone by destination */}
           <Card>
-            <SectionTitle icon={Sparkles} title="Everything else" />
+            <SectionTitle icon={Sigma} title="Everything else" />
             {OVERALL_TONE_OPTIONS.map((opt) => (
               <OptionCard
                 key={opt.value}
@@ -127,7 +132,7 @@ export default function ToneScreen() {
           </Card>
 
           <Card>
-            <SectionTitle icon={Sparkles} title="Personal messages" />
+            <SectionTitle icon={Sigma} title="Personal messages" />
             {PERSONAL_TONE_OPTIONS.map((opt) => (
               <OptionCard
                 key={opt.value}
@@ -140,7 +145,7 @@ export default function ToneScreen() {
           </Card>
 
           <Card>
-            <SectionTitle icon={Sparkles} title="Work chats" />
+            <SectionTitle icon={Sigma} title="Work chats" />
             {WORK_TONE_OPTIONS.map((opt) => (
               <OptionCard
                 key={opt.value}
@@ -153,7 +158,7 @@ export default function ToneScreen() {
           </Card>
 
           <Card>
-            <SectionTitle icon={Sparkles} title="Email" />
+            <SectionTitle icon={Sigma} title="Email" />
             {EMAIL_TONE_OPTIONS.map((opt) => (
               <OptionCard
                 key={opt.value}

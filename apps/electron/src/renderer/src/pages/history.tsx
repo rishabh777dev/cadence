@@ -1,4 +1,4 @@
-﻿import {
+import {
   DEFAULT_HISTORY_FILTERS,
   type HistoryFiltersSetting,
   parseHistoryFilters,
@@ -31,6 +31,7 @@ import {
 } from "@renderer/hooks/use-persistent-state";
 import { getClient } from "@renderer/lib/api";
 import { type DiffSegment, diffWords } from "@renderer/lib/history-diff";
+import { parseMagicEditEntry } from "@renderer/lib/magic-edit-history";
 import { SEARCH_SHORTCUT_LABEL } from "@renderer/lib/platform";
 import { cn, ON_DEVICE_PHRASE } from "@renderer/lib/utils";
 import {
@@ -41,6 +42,7 @@ import {
 import {
   CalendarDays,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -179,6 +181,9 @@ export default function HistoryPage(): React.JSX.Element {
   const { t } = useTranslation();
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState("");
+  const [sessionType, setSessionType] = useState<
+    "all" | "dictation" | "magic-edit"
+  >("all");
   // The filter dialog is transient UI, not persisted state.
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -318,7 +323,7 @@ export default function HistoryPage(): React.JSX.Element {
   const queryClient = useQueryClient();
 
   const { data: historyData, isLoading: loading } = useQuery({
-    queryKey: ["history", page, search, startDate, endDate],
+    queryKey: ["history", page, search, startDate, endDate, sessionType],
     queryFn: async () => {
       const q: Record<string, string> = {
         limit: String(PAGE_SIZE),
@@ -328,6 +333,7 @@ export default function HistoryPage(): React.JSX.Element {
       if (search) q.search = search;
       if (startDate) q.start_date = startDate;
       if (endDate) q.end_date = endDate;
+      if (sessionType !== "all") q.session_type = sessionType;
 
       const statsQ: Record<string, string> = {};
       if (startDate) statsQ.start_date = startDate;
@@ -533,8 +539,8 @@ export default function HistoryPage(): React.JSX.Element {
   );
 
   const searchRow = (
-    <div className="mb-6 flex gap-2">
-      <div className="border-border/60 bg-card/60 backdrop-blur-xl flex flex-1 items-center gap-2 rounded-xl border px-3.5 py-2.5 shadow-xs transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20">
+    <div className="mb-6 flex flex-wrap items-center gap-2">
+      <div className="border-border/60 bg-card/60 backdrop-blur-xl flex min-w-[200px] flex-1 items-center gap-2 rounded-xl border px-3.5 py-2.5 shadow-xs transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20">
         <Search className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
         <input
           ref={searchInputRef}
@@ -554,6 +560,54 @@ export default function HistoryPage(): React.JSX.Element {
         <span className="text-muted-foreground text-[10px]">
           {SEARCH_SHORTCUT_LABEL}
         </span>
+      </div>
+      <div className="border-border/60 bg-card/60 backdrop-blur-xl flex shrink-0 items-center rounded-xl border p-1 shadow-xs">
+        <button
+          type="button"
+          onClick={() => {
+            setSessionType("all");
+            setPage(0);
+          }}
+          className={cn(
+            "rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all",
+            sessionType === "all"
+              ? "bg-background text-foreground shadow-xs"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          All
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSessionType("dictation");
+            setPage(0);
+          }}
+          className={cn(
+            "rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all",
+            sessionType === "dictation"
+              ? "bg-background text-foreground shadow-xs"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          Dictation
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSessionType("magic-edit");
+            setPage(0);
+          }}
+          className={cn(
+            "flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-all",
+            sessionType === "magic-edit"
+              ? "bg-background text-foreground shadow-xs"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <Sparkles className="h-3 w-3 text-purple-500" />
+          Magic Edit
+        </button>
       </div>
       <Button
         variant="link"
@@ -587,8 +641,10 @@ export default function HistoryPage(): React.JSX.Element {
       <NoSearchResults
         hasSearch={!!search}
         hasDates={hasCustomRange}
+        hasSessionType={sessionType !== "all"}
         onClear={() => {
           setSearch("");
+          setSessionType("all");
           patchFilters({
             preset: "all-time",
             customStartDate: "",
@@ -1326,19 +1382,43 @@ const FeedItem = memo(function FeedItem({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
-  const hasAiEdit =
-    !!entry.cleaned_text && entry.cleaned_text.trim() !== entry.raw_text.trim();
+  const [copiedInstruction, setCopiedInstruction] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
+
+  const parsedMagic = useMemo(() => parseMagicEditEntry(entry), [entry]);
+  const isMagic = Boolean(parsedMagic);
+
+  const hasAiEdit = isMagic
+    ? Boolean(
+        parsedMagic?.selectedText &&
+          entry.cleaned_text &&
+          entry.cleaned_text.trim() !== parsedMagic.selectedText.trim(),
+      )
+    : Boolean(
+        entry.cleaned_text &&
+          entry.cleaned_text.trim() !== entry.raw_text.trim(),
+      );
+
   const showDiff = diffMode && hasAiEdit;
   const showCleaned = showAiEdits && hasAiEdit;
-  const text =
-    showCleaned && entry.cleaned_text ? entry.cleaned_text : entry.raw_text;
-  const diff = useMemo(
-    () =>
-      showDiff && entry.cleaned_text
-        ? diffWords(entry.raw_text, entry.cleaned_text)
-        : null,
-    [showDiff, entry.raw_text, entry.cleaned_text],
-  );
+  const text = isMagic
+    ? entry.cleaned_text || entry.raw_text
+    : showCleaned && entry.cleaned_text
+      ? entry.cleaned_text
+      : entry.raw_text;
+
+  const diff = useMemo(() => {
+    if (!showDiff) return null;
+    if (parsedMagic) {
+      return parsedMagic.selectedText && entry.cleaned_text
+        ? diffWords(parsedMagic.selectedText, entry.cleaned_text)
+        : null;
+    }
+    return entry.cleaned_text
+      ? diffWords(entry.raw_text, entry.cleaned_text)
+      : null;
+  }, [showDiff, parsedMagic, entry.cleaned_text, entry.raw_text]);
+
   const voice = shortModel(entry.voice_model) || entry.voice_provider;
   const llm = shortModel(entry.llm_model);
   // In nerd mode, qualify each model with its provider (STT and post-process),
@@ -1372,6 +1452,17 @@ const FeedItem = memo(function FeedItem({
     setTimeout(() => setCopied(false), 1500);
   }, [text]);
 
+  const copyInstruction = useCallback(
+    async (e: React.MouseEvent) => {
+      e.stopPropagation();
+      if (!parsedMagic?.instruction) return;
+      await navigator.clipboard.writeText(parsedMagic.instruction);
+      setCopiedInstruction(true);
+      setTimeout(() => setCopiedInstruction(false), 1500);
+    },
+    [parsedMagic?.instruction],
+  );
+
   return (
     <div className="group rounded-xl border border-transparent px-2.5 py-3 transition-all hover:border-border/50 hover:bg-card/45 hover:backdrop-blur-md hover:shadow-xs">
       <div className="mb-2 flex items-center gap-2.5">
@@ -1379,14 +1470,30 @@ const FeedItem = memo(function FeedItem({
           {formatClock(entry.created_at)}
         </span>
         <span className="bg-muted-foreground/50 h-[3px] w-[3px] shrink-0 rounded-full" />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="text-primary min-w-0 flex-1 cursor-default truncate text-[10.5px] font-semibold">
-              {modelLabel}
+        {parsedMagic ? (
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 truncate">
+            <span className="inline-flex items-center gap-1 rounded-md bg-purple-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-purple-600 dark:bg-purple-400/15 dark:text-purple-300">
+              <Sparkles className="h-2.5 w-2.5" />
+              {parsedMagic.type === "magic-generate"
+                ? "Magic Generate"
+                : "Magic Edit"}
             </span>
-          </TooltipTrigger>
-          <TooltipContent>{modelLabel}</TooltipContent>
-        </Tooltip>
+            {entry.llm_model && (
+              <span className="text-muted-foreground truncate text-[10.5px]">
+                · {shortModel(entry.llm_model)}
+              </span>
+            )}
+          </div>
+        ) : (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="text-primary min-w-0 flex-1 cursor-default truncate text-[10.5px] font-semibold">
+                {modelLabel}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{modelLabel}</TooltipContent>
+          </Tooltip>
+        )}
         {/* Copy/delete sit before the duration so the actions don't leave a
             reserved blank at the far-right edge when not hovering. */}
         <div className="mr-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
@@ -1419,6 +1526,42 @@ const FeedItem = memo(function FeedItem({
           </span>
         )}
       </div>
+
+      {parsedMagic?.instruction && (
+        <div className="mb-2 flex items-start justify-between gap-2 rounded-lg border border-purple-500/20 bg-purple-500/5 px-2.5 py-1.5 dark:border-purple-400/20 dark:bg-purple-400/10">
+          <div className="flex min-w-0 items-start gap-1.5">
+            <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-purple-500" />
+            <div className="text-[12px] leading-snug text-foreground/90">
+              <span className="font-semibold text-purple-600 dark:text-purple-400">
+                {parsedMagic.type === "magic-generate"
+                  ? "Prompt: "
+                  : "Instruction: "}
+              </span>
+              <span className="italic">“{parsedMagic.instruction}”</span>
+            </div>
+          </div>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={copyInstruction}
+                className="text-muted-foreground hover:text-foreground shrink-0 rounded p-0.5 transition-colors hover:bg-muted/50"
+                aria-label="Copy prompt"
+              >
+                {copiedInstruction ? (
+                  <Check className="text-primary h-3 w-3" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {copiedInstruction ? "Copied!" : "Copy prompt"}
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      )}
+
       <p
         className="text-foreground m-0 text-[16px] leading-[1.55]"
         style={{ textWrap: "pretty" as never }}
@@ -1426,6 +1569,34 @@ const FeedItem = memo(function FeedItem({
       >
         “{diff ? <DiffText segments={diff} /> : text}”
       </p>
+
+      {parsedMagic?.selectedText && !showDiff && (
+        <div className="mt-2">
+          <button
+            type="button"
+            onClick={() => setShowOriginal((prev) => !prev)}
+            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-[11px] font-medium transition-colors"
+          >
+            <ChevronDown
+              className={cn(
+                "h-3 w-3 transition-transform duration-150",
+                showOriginal && "rotate-180",
+              )}
+            />
+            <span>
+              {showOriginal
+                ? "Hide original selection"
+                : "Show original selection"}
+            </span>
+          </button>
+          {showOriginal && (
+            <div className="mt-1.5 rounded-lg border border-border/40 bg-muted/40 p-2.5 text-[13px] leading-relaxed text-muted-foreground whitespace-pre-wrap">
+              {parsedMagic.selectedText}
+            </div>
+          )}
+        </div>
+      )}
+
       {nerdMode && (
         <div className="text-muted-foreground/80 mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px]">
           <span>
@@ -1527,10 +1698,12 @@ function EmptyState(): React.JSX.Element {
 function NoSearchResults({
   hasSearch,
   hasDates,
+  hasSessionType = false,
   onClear,
 }: {
   hasSearch: boolean;
   hasDates: boolean;
+  hasSessionType?: boolean;
   onClear: () => void;
 }): React.JSX.Element {
   const { t } = useTranslation();
@@ -1542,10 +1715,12 @@ function NoSearchResults({
             ? t("history.noResultsBoth")
             : hasSearch
               ? t("history.noResultsSearch")
-              : t("history.noResultsDates")}
+              : hasDates
+                ? t("history.noResultsDates")
+                : t("history.noResultsSearch")}
         </span>
       </div>
-      {(hasSearch || hasDates) && (
+      {(hasSearch || hasDates || hasSessionType) && (
         <Button
           variant="link"
           onClick={onClear}

@@ -1,20 +1,26 @@
 /**
  * Shared recording orchestration for Cadence Mobile.
  *
- * Runs 100% direct client-side speech recognition using Groq Whisper or
- * OpenAI Whisper with optional LLM cleanup, with zero middleman servers.
+ * Runs 100% direct client-side speech recognition using Groq Whisper, OpenAI
+ * Whisper, or Deepgram Nova with optional LLM cleanup, vocabulary biasing,
+ * and destination tone guidance.
  */
 
 import * as Haptics from "expo-haptics";
+import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Linking } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 
 import type { MicState } from "@/components/mic-button";
-import { applyDictionaryReplacements, useEntries } from "@/lib/entries";
+import {
+  applyDictionaryReplacements,
+  useEntries,
+  vocabularyTerms,
+} from "@/lib/entries";
 import { useHistory } from "@/lib/history";
 import { getSecureApiKey, useModelConfig } from "@/lib/models";
-import { languageHint, useSettings } from "@/lib/settings";
+import { languageHint, tonesForCloud, useSettings } from "@/lib/settings";
 import { directCleanup, directTranscribe } from "./direct-transcribe";
 import {
   checkMicPermission,
@@ -22,54 +28,59 @@ import {
   useRecorder,
 } from "./recorder";
 
-/** Debounce so an accidental tap/hold doesn't start a pointless session. */
-const MIN_RECORDING_MS = 350;
-/**
- * Hold threshold: pressing longer than this and releasing = hold-to-talk (stop
- * on release). A quick tap = toggle (stop on the next tap).
- */
-const HOLD_THRESHOLD_MS = 300;
+/** Debounce so an accidental tiny tap doesn't trigger a wasted API call. */
+const MIN_RECORDING_MS = 300;
+/** Hold threshold: pressing longer than this = hold-to-talk (stops on release). */
+const HOLD_THRESHOLD_MS = 320;
 
-const GUEST_SAMPLE_TRANSCRIPTS = [
-  "Pushing the product sync to tomorrow morning at ten.",
-  "Cadence voice dictation test. Real-time speech recognition that works everywhere.",
-  "Let's deploy the staging release on Friday once all tests pass.",
-  "Reviewing the mobile interface design and Supabase data sync.",
+const DEMO_SAMPLE_TRANSCRIPTS = [
+  "Let's push the release review to tomorrow at 10 AM and share the checklist in Slack.",
+  "Cadence voice dictation test: natural speech turns into clean, formatted text.",
 ];
 
 interface UseDictationOptions {
-  signedIn: boolean;
-  /** Called with the trimmed final transcript (non-empty). */
-  onFinal: (text: string) => void;
+  signedIn?: boolean;
+  /** Called with trimmed final transcript and recording duration (ms). */
+  onFinal: (text: string, durationMs: number) => void;
   /** Reset any prior result when a new recording begins. */
   onRecordingStart?: () => void;
   /** Auto-start recording once on mount (keyboard-handoff flow). */
   autoStart?: boolean;
+  /** Only intended for guided tutorial demos before an API key is added. */
+  allowDemoFallback?: boolean;
 }
 
 export interface Dictation {
   micState: MicState;
   partial: string;
   level: ReturnType<typeof useSharedValue<number>>;
-  /** Press-and-hold / tap-to-toggle handlers for the mic button. */
+  /** Press-and-hold / hybrid handlers for the mic button. */
   onPressIn: () => void;
   onPressOut: () => void;
-  /** Plain tap-to-toggle (used by the keyboard-handoff screen). */
+  /** Toggle start/stop cleanly. */
   toggle: () => void;
+  /** Explicit start/stop/cancel controls for tap-with-cancel UIs. */
+  start: () => Promise<boolean>;
+  stop: () => Promise<void>;
+  cancel: () => Promise<void>;
 }
 
 export function useDictation({
   onFinal,
   onRecordingStart,
   autoStart = false,
+  allowDemoFallback = false,
 }: UseDictationOptions): Dictation {
+  const router = useRouter();
   const { settings } = useSettings();
-  const { dictionary } = useEntries();
+  const { dictionary, vocabulary } = useEntries();
   const { addHistory } = useHistory();
   const {
     provider: modelProvider,
+    voiceModel,
     cleanupProvider,
     cleanupModel,
+    customServerUrl,
   } = useModelConfig();
 
   const [micState, setMicState] = useState<MicState>("idle");
@@ -79,6 +90,7 @@ export function useDictation({
   const startedAt = useRef(0);
   const recordingRef = useRef(false);
   const startingRef = useRef(false);
+  const cancelledRef = useRef(false);
   const pressInAt = useRef(0);
   const isPressingRef = useRef(false);
 
@@ -95,7 +107,7 @@ export function useDictation({
     addHistoryRef.current = addHistory;
   });
 
-  const finishRecordingRef = useRef<() => void>(() => {});
+  const finishRecordingRef = useRef<() => Promise<void>>(async () => {});
 
   const recorder = useRecorder({
     onFrame: () => {},
@@ -104,49 +116,64 @@ export function useDictation({
     },
   });
 
-  const startRecording = useCallback(async () => {
-    if (recordingRef.current || startingRef.current) return;
+  const startRecording = useCallback(async (): Promise<boolean> => {
+    if (recordingRef.current || startingRef.current) return false;
     startingRef.current = true;
+    cancelledRef.current = false;
 
-    let permission = await checkMicPermission();
-    if (permission !== "granted") {
-      permission = await requestMicPermission();
+    try {
+      let permission = await checkMicPermission();
       if (permission !== "granted") {
-        startingRef.current = false;
-        Alert.alert(
-          "Microphone access needed",
-          "Please enable microphone permission in your device settings to use voice typing.",
-          [
-            { text: "Cancel", style: "cancel" },
-            {
-              text: "Open Settings",
-              onPress: () => {
-                void Linking.openSettings();
+        permission = await requestMicPermission();
+        if (permission !== "granted") {
+          Alert.alert(
+            "Microphone access needed",
+            "Please enable microphone permission in your device settings to use voice typing.",
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Open Settings",
+                onPress: () => {
+                  void Linking.openSettings();
+                },
               },
+            ],
+          );
+          return false;
+        }
+      }
+
+      if (cancelledRef.current) return false;
+
+      // Verify API key upfront unless running an interactive tutorial demo
+      const activeProvider = modelProvider || "groq";
+      const activeKey = await getSecureApiKey(activeProvider);
+      if (!activeKey?.trim() && !allowDemoFallback) {
+        Alert.alert(
+          "Voice Engine Key Needed",
+          `Add your ${activeProvider.toUpperCase()} API key in Settings > Models to start transcribing your voice.`,
+          [
+            { text: "Later", style: "cancel" },
+            {
+              text: "Configure Key",
+              onPress: () => router.push("/(app)/settings/models"),
             },
           ],
         );
-        return;
+        return false;
       }
-    }
 
-    recordingRef.current = true;
-    startingRef.current = false;
-    startedAt.current = Date.now();
-    setPartial("Listening to your voice…");
-    onStartRef.current?.();
-    setMicState("recording");
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      recordingRef.current = true;
+      startedAt.current = Date.now();
+      setPartial("Listening to your voice…");
+      onStartRef.current?.();
+      setMicState("recording");
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
-    try {
       await recorder.start();
-      console.log("[Cadence Dictation] Recording started successfully");
-      if (
-        !isPressingRef.current &&
-        Date.now() - pressInAt.current >= HOLD_THRESHOLD_MS
-      ) {
-        finishRecordingRef.current();
-      }
+      // Reset startedAt once hardware capture is actually active
+      startedAt.current = Date.now();
+      return true;
     } catch (startErr) {
       console.error(
         "[Cadence Dictation Error] Could not start microphone:",
@@ -156,8 +183,32 @@ export function useDictation({
       setMicState("idle");
       setPartial("");
       Alert.alert("Recording failed", "Could not start the microphone.");
+      return false;
+    } finally {
+      startingRef.current = false;
     }
-  }, [recorder]);
+  }, [recorder, modelProvider, allowDemoFallback, router]);
+
+  const cancel = useCallback(async () => {
+    cancelledRef.current = true;
+    isPressingRef.current = false;
+    if (!recordingRef.current && !startingRef.current) {
+      setMicState("idle");
+      setPartial("");
+      level.value = 0;
+      return;
+    }
+    recordingRef.current = false;
+    level.value = 0;
+    setPartial("");
+    setMicState("idle");
+    try {
+      await recorder.stop();
+    } catch {
+      // safe discard
+    }
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }, [recorder, level]);
 
   const finishRecording = useCallback(async () => {
     if (!recordingRef.current) return;
@@ -165,7 +216,7 @@ export function useDictation({
     level.value = 0;
     setMicState("finalizing");
 
-    const elapsed = Date.now() - startedAt.current;
+    const elapsed = Math.max(0, Date.now() - startedAt.current);
     let fileUri: string | null = null;
     try {
       fileUri = await recorder.stop();
@@ -176,113 +227,97 @@ export function useDictation({
       );
     }
 
-    console.log(
-      `[Cadence Dictation] Stopped recording. Elapsed: ${elapsed}ms, fileUri: ${fileUri}`,
-    );
-
-    if (elapsed < MIN_RECORDING_MS) {
-      console.log(
-        "[Cadence Dictation] Recording discarded (below minimum duration)",
-      );
+    if (cancelledRef.current || elapsed < MIN_RECORDING_MS) {
       setMicState("idle");
       setPartial("");
       return;
     }
 
-    // Retrieve active keys
-    const groqKey = await getSecureApiKey("groq");
-    const openAiKey = await getSecureApiKey("openai");
-
-    const activeProvider = modelProvider === "openai" ? "openai" : "groq";
-    const activeKey = activeProvider === "openai" ? openAiKey : groqKey;
-
+    const activeProvider = modelProvider || "groq";
+    const activeKey = await getSecureApiKey(activeProvider);
     const hasKey = Boolean(activeKey?.trim());
-    console.log(
-      `[Cadence Dictation] Provider: ${activeProvider}, hasKey: ${hasKey}`,
-    );
 
     if (!hasKey) {
-      // Guest Demo Mode: Instant sample text with full tactile haptic feel
-      console.log(
-        "[Cadence Dictation] No API key configured. Running guest demo preview.",
-      );
-      setPartial("Polishing speech…");
-      setTimeout(() => {
-        setPartial("");
+      if (allowDemoFallback) {
+        setPartial("Previewing demo transcript…");
+        setTimeout(() => {
+          setPartial("");
+          setMicState("idle");
+          const idx = Math.floor(
+            Math.random() * DEMO_SAMPLE_TRANSCRIPTS.length,
+          );
+          const text = applyDictionaryReplacements(
+            DEMO_SAMPLE_TRANSCRIPTS[idx],
+            dictionary,
+          ).trim();
+          onFinalRef.current(text, elapsed);
+          void Haptics.notificationAsync(
+            Haptics.NotificationFeedbackType.Success,
+          );
+        }, 350);
+      } else {
         setMicState("idle");
-        const idx = Math.floor(Math.random() * GUEST_SAMPLE_TRANSCRIPTS.length);
-        const text = applyDictionaryReplacements(
-          GUEST_SAMPLE_TRANSCRIPTS[idx],
-          dictionary,
-        ).trim();
-        addHistoryRef.current(text, elapsed);
-        onFinalRef.current(text);
-        void Haptics.notificationAsync(
-          Haptics.NotificationFeedbackType.Success,
+        setPartial("");
+        Alert.alert(
+          "API Key Required",
+          `Configure your ${activeProvider.toUpperCase()} API key in Settings > Models to transcribe.`,
         );
-      }, 400);
+      }
       return;
     }
 
     if (!fileUri) {
-      console.error(
-        "[Cadence Dictation Error] fileUri is null/empty after recording stopped",
-      );
       setMicState("idle");
       setPartial("");
       Alert.alert("Error", "No audio recorded.");
       return;
     }
 
-    // Direct Speech Recognition
+    const vocabList = vocabularyTerms(vocabulary);
+
     try {
       setPartial(
         activeProvider === "groq"
           ? "Transcribing with Groq Whisper…"
-          : "Transcribing with OpenAI…",
+          : activeProvider === "deepgram"
+            ? "Transcribing with Deepgram…"
+            : "Transcribing with OpenAI…",
       );
 
-      console.log(
-        `[Cadence Dictation] Uploading audio to ${activeProvider} Whisper...`,
-      );
       const result = await directTranscribe({
         fileUri,
         provider: activeProvider,
+        model: voiceModel,
         apiKey: activeKey as string,
         language: languageHint(settings.language),
+        vocabulary: vocabList,
       });
 
       let rawText = result.text.trim();
-      console.log("[Cadence Dictation] Raw transcript received:", rawText);
-
       if (!rawText) {
-        console.log("[Cadence Dictation] Received empty transcript from model");
         setMicState("idle");
         setPartial("");
         return;
       }
 
-      // Direct LLM Cleanup
       if (
         settings.cleanup &&
         cleanupModel !== "off" &&
         cleanupProvider !== "off"
       ) {
         setPartial("Polishing with AI…");
-        console.log(
-          `[Cadence Dictation] Polishing transcript with ${cleanupProvider}/${cleanupModel}...`,
-        );
         rawText = await directCleanup({
           text: rawText,
           cleanupProvider,
           cleanupModel,
           intensity: settings.intensity,
           customPrompt: settings.customPrompt || undefined,
+          customUrl: customServerUrl || undefined,
+          tones: tonesForCloud(settings),
+          vocabulary: vocabList,
         });
-        console.log("[Cadence Dictation] Polished text:", rawText);
       }
 
-      // Custom dictionary replacement
       const finalText = applyDictionaryReplacements(rawText, dictionary).trim();
 
       setPartial("");
@@ -290,7 +325,7 @@ export function useDictation({
 
       if (finalText) {
         addHistoryRef.current(finalText, elapsed);
-        onFinalRef.current(finalText);
+        onFinalRef.current(finalText, elapsed);
         void Haptics.notificationAsync(
           Haptics.NotificationFeedbackType.Success,
         );
@@ -306,17 +341,21 @@ export function useDictation({
     recorder,
     level,
     modelProvider,
+    voiceModel,
     cleanupModel,
+    cleanupProvider,
+    customServerUrl,
     settings,
     dictionary,
-    cleanupProvider,
+    vocabulary,
+    allowDemoFallback,
   ]);
   finishRecordingRef.current = finishRecording;
 
   const onPressIn = useCallback(() => {
     isPressingRef.current = true;
     if (recordingRef.current) {
-      finishRecording();
+      void finishRecording();
       return;
     }
     pressInAt.current = Date.now();
@@ -328,13 +367,13 @@ export function useDictation({
     if (!recordingRef.current) return;
     const elapsed = Date.now() - pressInAt.current;
     if (elapsed >= HOLD_THRESHOLD_MS) {
-      finishRecording();
+      void finishRecording();
     }
   }, [finishRecording]);
 
   const toggle = useCallback(() => {
     if (recordingRef.current) {
-      finishRecording();
+      void finishRecording();
     } else {
       void startRecording();
     }
@@ -355,5 +394,8 @@ export function useDictation({
     onPressIn,
     onPressOut,
     toggle,
+    start: startRecording,
+    stop: finishRecording,
+    cancel,
   };
 }

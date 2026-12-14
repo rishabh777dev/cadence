@@ -21,7 +21,11 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Colors } from "@/constants/theme";
 import { AuthProvider } from "@/hooks/use-auth";
 import { ColorModeProvider, useColorMode } from "@/lib/color-mode";
+import { EntriesProvider } from "@/lib/entries";
+import { HistoryProvider } from "@/lib/history";
+import { ModelConfigProvider } from "@/lib/models";
 import { queryClient } from "@/lib/query";
+import { SettingsProvider } from "@/lib/settings";
 
 if (process.env.EXPO_PUBLIC_SENTRY_DSN) {
   Sentry.init({
@@ -61,7 +65,12 @@ function RootNavigator() {
           headerShown: false,
           contentStyle: { backgroundColor: theme.background },
         }}
-      />
+      >
+        <Stack.Screen name="index" />
+        <Stack.Screen name="onboarding" />
+        <Stack.Screen name="sign-in" />
+        <Stack.Screen name="(app)" />
+      </Stack>
     </GestureHandlerRootView>
   );
 }
@@ -88,7 +97,15 @@ function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <ColorModeProvider>
         <AuthProvider>
-          <RootNavigator />
+          <SettingsProvider>
+            <ModelConfigProvider>
+              <EntriesProvider>
+                <HistoryProvider>
+                  <RootNavigator />
+                </HistoryProvider>
+              </EntriesProvider>
+            </ModelConfigProvider>
+          </SettingsProvider>
         </AuthProvider>
       </ColorModeProvider>
     </QueryClientProvider>

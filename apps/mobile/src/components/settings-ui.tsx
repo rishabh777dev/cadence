@@ -8,11 +8,12 @@
 
 import { useRouter } from "expo-router";
 import type { LucideIcon } from "lucide-react-native";
-import { ChevronLeft } from "lucide-react-native";
+import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import type { ReactNode } from "react";
-import type { ViewStyle } from "react-native";
+import type { StyleProp, ViewStyle } from "react-native";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { GlassSurface } from "@/components/glass";
 import { HeaderActions } from "@/components/header-actions";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
@@ -46,16 +47,19 @@ export function SettingsScreenScaffold({
             accessibilityRole="button"
             accessibilityLabel="Back"
           >
-            <ChevronLeft color={theme.primary} size={22} />
-            <ThemedText style={[styles.backText, { color: theme.primary }]}>
-              Back
-            </ThemedText>
+            <GlassSurface
+              variant="floating"
+              borderRadius={18}
+              style={styles.backCircle}
+            >
+              <ChevronLeft color={theme.foreground} size={19} />
+            </GlassSurface>
           </Pressable>
           <ThemedText type="title" style={styles.navTitle} numberOfLines={1}>
             {title}
           </ThemedText>
           {/* Balances the back button so the title stays centered. */}
-          <View style={styles.navBack} />
+          <View style={styles.navBackSpacer} />
         </View>
         <ScrollView
           contentContainerStyle={[styles.body, styles.tabBody]}
@@ -127,25 +131,60 @@ export function TabScreenScaffold({
   );
 }
 
-/** A grouped panel with the cloud card treatment. */
+/** A grouped panel with Liquid Glass depth and specular rim lighting. */
 export function Card({
   children,
   style,
 }: {
   children: ReactNode;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <GlassSurface
+      variant="card"
+      borderRadius={Radius.xl}
+      style={[styles.card, style]}
+    >
+      {children}
+    </GlassSurface>
+  );
+}
+
+export function NavRow({
+  icon: Icon,
+  label,
+  value,
+  onPress,
+  last = false,
+}: {
+  icon: LucideIcon;
+  label: string;
+  value: string;
+  onPress: () => void;
+  last?: boolean;
 }) {
   const theme = useTheme();
   return (
-    <View
-      style={[
-        styles.card,
-        { backgroundColor: theme.card, borderColor: theme.cardRing },
-        style,
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.navRow,
+        !last && {
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: theme.border,
+        },
+        pressed && { opacity: 0.6 },
       ]}
     >
-      {children}
-    </View>
+      <Icon color={theme.mutedForeground} size={20} />
+      <View style={styles.navRowContent}>
+        <ThemedText style={styles.navRowLabel}>{label}</ThemedText>
+        <ThemedText themeColor="mutedForeground" style={styles.navRowValue}>
+          {value}
+        </ThemedText>
+      </View>
+      <ChevronRight color={theme.mutedForeground} size={18} />
+    </Pressable>
   );
 }
 
@@ -192,45 +231,45 @@ export function OptionCard({
   return (
     <Pressable
       onPress={onPress}
-      style={[
-        styles.option,
-        {
-          borderColor: selected ? theme.primary : theme.border,
-          backgroundColor: selected ? theme.accent : "transparent",
-        },
-      ]}
+      style={({ pressed }) => [pressed && { opacity: 0.78 }]}
     >
-      {selected ? (
-        <View
-          style={[styles.optionMarker, { backgroundColor: theme.primary }]}
-        />
-      ) : null}
-      <View style={styles.optionText}>
-        <ThemedText
-          style={[
-            styles.optionLabel,
-            {
-              color: selected ? theme.accentForeground : theme.foreground,
-            },
-          ]}
-        >
-          {label}
-        </ThemedText>
-        {hint ? (
+      <GlassSurface
+        variant={selected ? "activePill" : "card"}
+        borderRadius={Radius.lg}
+        style={styles.option}
+      >
+        {selected ? (
+          <View
+            style={[styles.optionMarker, { backgroundColor: theme.primary }]}
+          />
+        ) : null}
+        <View style={styles.optionText}>
           <ThemedText
             style={[
-              styles.optionHint,
+              styles.optionLabel,
               {
-                color: selected
-                  ? theme.accentForeground
-                  : theme.mutedForeground,
+                color: selected ? theme.foreground : theme.foreground,
               },
             ]}
           >
-            {hint}
+            {label}
           </ThemedText>
-        ) : null}
-      </View>
+          {hint ? (
+            <ThemedText
+              style={[
+                styles.optionHint,
+                {
+                  color: selected
+                    ? theme.accentForeground
+                    : theme.mutedForeground,
+                },
+              ]}
+            >
+              {hint}
+            </ThemedText>
+          ) : null}
+        </View>
+      </GlassSurface>
     </Pressable>
   );
 }
@@ -246,11 +285,18 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.three,
   },
   navBack: {
-    flexDirection: "row",
+    width: 44,
+    alignItems: "flex-start",
+    justifyContent: "center",
+  },
+  navBackSpacer: {
+    width: 44,
+  },
+  backCircle: {
+    width: 36,
+    height: 36,
     alignItems: "center",
-    gap: 1,
-    marginLeft: -6,
-    minWidth: 76,
+    justifyContent: "center",
   },
   navTitle: {
     flex: 1,
@@ -294,8 +340,6 @@ const styles = StyleSheet.create({
   },
 
   card: {
-    borderRadius: Radius.xl,
-    borderWidth: 1,
     padding: Spacing.three,
     gap: Spacing.three,
   },
@@ -312,8 +356,6 @@ const styles = StyleSheet.create({
   option: {
     flexDirection: "row",
     alignItems: "center",
-    borderWidth: 1,
-    borderRadius: Radius.lg,
     paddingVertical: Spacing.two + 2,
     paddingRight: Spacing.three,
     paddingLeft: Spacing.three,
@@ -332,4 +374,13 @@ const styles = StyleSheet.create({
   optionText: { flex: 1 },
   optionLabel: { fontFamily: Fonts.sansMedium, fontSize: 15 },
   optionHint: { fontFamily: Fonts.sans, fontSize: 13, marginTop: 2 },
+  navRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.three,
+    paddingVertical: Spacing.three - 2,
+  },
+  navRowContent: { flex: 1 },
+  navRowLabel: { fontFamily: Fonts.sansMedium, fontSize: 15 },
+  navRowValue: { fontSize: 13, marginTop: 1 },
 });

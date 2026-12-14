@@ -10,6 +10,7 @@ import Animated, {
 } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
 
+import { GlassSurface } from "@/components/glass";
 import { ThemedText } from "@/components/themed-text";
 import { Fonts, Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
@@ -20,6 +21,8 @@ export interface WaveformProps {
   active: boolean;
   /** Optional custom status label; defaults to "LISTENING…" */
   label?: string;
+  /** Render bare SVG waveform without card pill chrome (for docks). */
+  inline?: boolean;
 }
 
 const W = 260;
@@ -96,7 +99,12 @@ function generateActiveWavePath(
  * Renders the authentic continuous 5-lobe Gaussian audio wave inside a sleek
  * floating frosted pill, reactive to live microphone volume levels.
  */
-export function Waveform({ level, active, label }: WaveformProps) {
+export function Waveform({
+  level,
+  active,
+  label,
+  inline = false,
+}: WaveformProps) {
   const theme = useTheme();
   const [pathD, setPathD] = useState(() => generateRestingPath(W, H));
   const smoothedAmpRef = useRef(0.2);
@@ -163,15 +171,27 @@ export function Waveform({ level, active, label }: WaveformProps) {
     };
   }, [active, level]);
 
+  if (inline) {
+    return (
+      <View style={styles.inlineWrap}>
+        <Svg
+          viewBox={`0 0 ${W} ${H}`}
+          width="100%"
+          height={H}
+          preserveAspectRatio="none"
+          style={styles.svg}
+        >
+          <Path d={pathD} fill={theme.primary} fillOpacity={0.95} />
+        </Svg>
+      </View>
+    );
+  }
+
   return (
-    <View
-      style={[
-        styles.pill,
-        {
-          backgroundColor: theme.card,
-          borderColor: theme.cardRing,
-        },
-      ]}
+    <GlassSurface
+      variant="floating"
+      borderRadius={Radius.full}
+      style={styles.pill}
     >
       <View style={styles.header}>
         <Animated.View
@@ -197,7 +217,7 @@ export function Waveform({ level, active, label }: WaveformProps) {
           <Path d={pathD} fill={theme.primary} fillOpacity={0.92} />
         </Svg>
       </View>
-    </View>
+    </GlassSurface>
   );
 }
 
@@ -205,19 +225,11 @@ const styles = StyleSheet.create({
   pill: {
     width: 270,
     height: 54,
-    borderRadius: Radius.full,
-    borderWidth: 1,
     paddingHorizontal: Spacing.four,
     paddingTop: 6,
     paddingBottom: 4,
     alignItems: "center",
     justifyContent: "center",
-    // Elevated floating shadow
-    shadowColor: "#000",
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
   },
   header: {
     flexDirection: "row",
@@ -245,5 +257,11 @@ const styles = StyleSheet.create({
   },
   svg: {
     width: "100%",
+  },
+  inlineWrap: {
+    width: "100%",
+    height: H,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

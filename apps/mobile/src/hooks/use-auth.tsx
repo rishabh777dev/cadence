@@ -58,23 +58,31 @@ interface AuthState {
 const AuthContext = createContext<AuthState | null>(null);
 
 function parseUrlParams(url: string): Record<string, string> {
-  const hashIdx = url.indexOf("#");
-  const queryIdx = url.indexOf("?");
-  const queryString =
-    hashIdx !== -1
-      ? url.substring(hashIdx + 1)
-      : queryIdx !== -1
-        ? url.substring(queryIdx + 1)
-        : "";
-
   const params: Record<string, string> = {};
-  if (!queryString) return params;
-
-  for (const part of queryString.split("&")) {
-    const [key, val] = part.split("=");
-    if (key && val) {
-      params[decodeURIComponent(key)] = decodeURIComponent(val);
+  const extract = (str: string) => {
+    for (const part of str.split("&")) {
+      const eq = part.indexOf("=");
+      if (eq === -1) continue;
+      const key = part.slice(0, eq);
+      const val = part.slice(eq + 1);
+      if (key && val) {
+        try {
+          params[decodeURIComponent(key)] = decodeURIComponent(val);
+        } catch {
+          params[key] = val;
+        }
+      }
     }
+  };
+
+  const qIdx = url.indexOf("?");
+  const hIdx = url.indexOf("#");
+  if (qIdx !== -1) {
+    const end = hIdx > qIdx ? hIdx : url.length;
+    extract(url.slice(qIdx + 1, end));
+  }
+  if (hIdx !== -1) {
+    extract(url.slice(hIdx + 1));
   }
   return params;
 }
@@ -259,6 +267,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 `${provider} authentication failed.`,
             };
           }
+          if (params.code) {
+            const { data: sessionData, error: exchErr } =
+              await supabase.auth.exchangeCodeForSession(params.code);
+            if (exchErr) {
+              return { error: exchErr.message };
+            }
+            if (sessionData.session) {
+              setSession(sessionData.session);
+            }
+            setIsGuest(false);
+            void setPref("guest_mode", "false");
+            return {};
+          }
           if (params.access_token && params.refresh_token) {
             const { data: sessionData, error: setErr } =
               await supabase.auth.setSession({
@@ -282,19 +303,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             void setPref("guest_mode", "false");
             return {};
           }
+          return { error: `${provider} sign-in did not complete.` };
         } else if (res.type === "cancel" || res.type === "dismiss") {
-          console.warn(
-            `[Supabase OAuth Notice] User dismissed or cancelled ${provider} OAuth browser modal.`,
-          );
           return {
-            error:
-              provider === "google"
-                ? "Google Sign-In is not enabled in your Supabase project yet. Please sign in with Email & Password or enable Google in the Supabase Dashboard."
-                : `${provider} sign-in was cancelled or not enabled in Supabase.`,
+            error: "Sign-in cancelled.",
           };
         }
       }
-      return {};
+      return { error: "Could not start OAuth sign-in." };
     } catch (err: unknown) {
       console.error("[Supabase OAuth Exception]", err);
       return {

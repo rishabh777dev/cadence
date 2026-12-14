@@ -1,4 +1,4 @@
-﻿import { historyQuerySchema } from "@cadence-voice/validations";
+import { historyQuerySchema } from "@cadence-voice/validations";
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { getDb } from "../lib/db.js";
@@ -50,6 +50,7 @@ const history = new Hono()
       orderBy,
       start_date = null,
       end_date = null,
+      session_type = "all",
     } = c.req.valid("query");
     const search = rawSearch?.trim() || "";
 
@@ -67,6 +68,12 @@ const history = new Hono()
     // Dynamically build WHERE conditions
     const conditions: string[] = [];
     const params: (string | number)[] = [];
+
+    if (session_type === "magic-edit") {
+      conditions.push("voice_provider = 'magic-edit'");
+    } else if (session_type === "dictation") {
+      conditions.push("voice_provider != 'magic-edit'");
+    }
 
     if (search) {
       const pattern = `%${search}%`;

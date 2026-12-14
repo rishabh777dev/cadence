@@ -1,4 +1,4 @@
-﻿import { sanitizeTranscriptText } from "@cadence-voice/stt";
+import { sanitizeTranscriptText } from "@cadence-voice/stt";
 import { createAppLogger } from "@cadence-voice/utils";
 import { Hono } from "hono";
 import {
@@ -271,11 +271,14 @@ export const magicEditRoute = new Hono().post("/", async (c) => {
 
     const durationMs = Date.now() - start;
 
-    // Save into history
+    // Save into history with structured metadata
     try {
-      const historyRaw = selectedText.trim()
-        ? `[Magic Edit] "${instruction}" on: "${selectedText.slice(0, 100)}${selectedText.length > 100 ? "..." : ""}"`
-        : `[Magic Generate] "${instruction}"`;
+      const historyRaw = JSON.stringify({
+        type: selectedText.trim() ? "magic-edit" : "magic-generate",
+        instruction,
+        selectedText: selectedText || "",
+        appContext: appContext || null,
+      });
 
       saveProcessedHistory({
         rawText: historyRaw,

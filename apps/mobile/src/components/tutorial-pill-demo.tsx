@@ -11,6 +11,7 @@ import Animated, {
 } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
 
+import { GlassSurface } from "@/components/glass";
 import { ThemedText } from "@/components/themed-text";
 import { Fonts, Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
@@ -218,38 +219,38 @@ export function TutorialPillDemo({
     };
   }, [activeRecording, phase]);
 
-  // Dot pulse animation
+  const isPressed = activeRecording || phase === "pressed";
+  const isResult = phase === "result";
+  const transcriptToShow = latestTranscript || SAMPLE_TRANSCRIPT;
+
+  // Dot pulse animation only while listening/pressed
   useEffect(() => {
-    pulse.value = withRepeat(
-      withSequence(
-        withTiming(1.4, { duration: 650, easing: Easing.inOut(Easing.ease) }),
-        withTiming(1, { duration: 650, easing: Easing.inOut(Easing.ease) }),
-      ),
-      -1,
-      true,
-    );
-  }, [pulse]);
+    if (isPressed) {
+      pulse.value = withRepeat(
+        withSequence(
+          withTiming(1.4, { duration: 650, easing: Easing.inOut(Easing.ease) }),
+          withTiming(1, { duration: 650, easing: Easing.inOut(Easing.ease) }),
+        ),
+        -1,
+        true,
+      );
+    } else {
+      pulse.value = withTiming(1, { duration: 150 });
+    }
+  }, [isPressed, pulse]);
 
   const dotAnimatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: phase === "pressed" ? pulse.value : 1 }],
     opacity: phase === "idle" ? 0.45 : 1,
   }));
 
-  const isPressed = activeRecording || phase === "pressed";
-  const isResult = phase === "result";
-  const transcriptToShow = latestTranscript || SAMPLE_TRANSCRIPT;
-
   if (dismissed) return null;
 
   return (
-    <View
-      style={[
-        styles.cardContainer,
-        {
-          borderColor: theme.cardRing,
-          backgroundColor: theme.card,
-        },
-      ]}
+    <GlassSurface
+      variant="card"
+      borderRadius={Radius["2xl"]}
+      style={styles.cardContainer}
     >
       {/* Top Dismiss Button matching desktop's close icon */}
       <Pressable
@@ -319,82 +320,87 @@ export function TutorialPillDemo({
         </ThemedText>
       </View>
 
-      {/* Center Interactive Pill Capsule matching desktop's rounded-full shape */}
+      {/* Center Interactive Pill Capsule in Liquid Glass */}
       <Pressable
         onPressIn={onPressIn}
         onPressOut={onPressOut}
         accessibilityRole="button"
         accessibilityLabel="Interactive voice pill demo"
         style={({ pressed: btnPressed }) => [
-          styles.pillCapsule,
-          {
-            backgroundColor:
-              isPressed || btnPressed
-                ? "rgba(217, 119, 87, 0.08)"
-                : theme.secondary,
-            borderColor: isPressed ? theme.primary : "rgba(217, 119, 87, 0.3)",
-          },
+          styles.pillPressable,
+          btnPressed && { transform: [{ scale: 0.985 }] },
         ]}
       >
-        {/* Status Line: Terracotta Dot + Monospace uppercase text */}
-        <View style={styles.statusRow}>
-          <Animated.View
-            style={[
-              styles.statusDot,
-              { backgroundColor: theme.primary },
-              dotAnimatedStyle,
-            ]}
-          />
-          <ThemedText
-            style={[
-              styles.statusText,
-              {
-                color:
-                  isPressed || isResult ? theme.primary : theme.mutedForeground,
-              },
-            ]}
-          >
-            {isPressed
-              ? "LISTENING…"
-              : isResult
-                ? "PASTED TO YOUR APP"
-                : "READY"}
-          </ThemedText>
-        </View>
-
-        {/* Continuous Gaussian Lobe Audio Wave (Direct port of desktop's Wave algorithm) */}
-        <View style={styles.waveWrap}>
-          <GaussianWaveform
-            pressed={isPressed}
-            primaryColor={theme.primary}
-            mutedColor={theme.mutedForeground}
-          />
-        </View>
-
-        {/* Result Transcript Preview */}
-        {isResult ? (
-          <View style={styles.resultRow}>
-            <ThemedText style={styles.resultText}>
-              "{transcriptToShow}"
+        <GlassSurface
+          variant={isPressed ? "activePill" : "floating"}
+          borderRadius={999}
+          style={styles.pillCapsule}
+        >
+          {/* Status Line: Terracotta Dot + Monospace uppercase text */}
+          <View style={styles.statusRow}>
+            <Animated.View
+              style={[
+                styles.statusDot,
+                { backgroundColor: theme.primary },
+                dotAnimatedStyle,
+              ]}
+            />
+            <ThemedText
+              style={[
+                styles.statusText,
+                {
+                  color:
+                    isPressed || isResult
+                      ? theme.primary
+                      : theme.mutedForeground,
+                },
+              ]}
+            >
+              {isPressed
+                ? "LISTENING…"
+                : isResult
+                  ? "PASTED TO YOUR APP"
+                  : "READY"}
             </ThemedText>
           </View>
-        ) : null}
+
+          {/* Continuous Gaussian Lobe Audio Wave */}
+          <View style={styles.waveWrap}>
+            <GaussianWaveform
+              pressed={isPressed}
+              primaryColor={theme.primary}
+              mutedColor={theme.mutedForeground}
+            />
+          </View>
+
+          {/* Result Transcript Preview */}
+          {isResult ? (
+            <View style={styles.resultRow}>
+              <ThemedText
+                style={[styles.resultText, { color: theme.foreground }]}
+              >
+                "{transcriptToShow}"
+              </ThemedText>
+            </View>
+          ) : null}
+        </GlassSurface>
       </Pressable>
-    </View>
+    </GlassSurface>
   );
 }
 
 const styles = StyleSheet.create({
   cardContainer: {
     width: "100%",
-    borderRadius: Radius["2xl"],
-    borderWidth: 1,
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.four,
     paddingBottom: Spacing.four,
     alignItems: "center",
     marginVertical: Spacing.two,
     position: "relative",
+  },
+  pillPressable: {
+    width: "100%",
   },
   dismissBtn: {
     position: "absolute",
@@ -439,8 +445,6 @@ const styles = StyleSheet.create({
   },
   pillCapsule: {
     width: "100%",
-    borderRadius: 9999,
-    borderWidth: 1.2,
     paddingVertical: Spacing.three,
     paddingHorizontal: Spacing.four,
     alignItems: "center",

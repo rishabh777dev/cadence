@@ -1,3 +1,4 @@
+import { type ComponentRef, useRef } from "react";
 import { ScrollView, StyleSheet } from "react-native";
 
 import { ThemedText } from "@/components/themed-text";
@@ -19,13 +20,18 @@ export function TranscriptView({
   placeholder,
 }: TranscriptViewProps) {
   const theme = useTheme();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const empty = !text && !partial;
 
   return (
     <ScrollView
+      ref={scrollRef}
       style={styles.scroll}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
+      onContentSizeChange={() => {
+        if (!empty) scrollRef.current?.scrollToEnd({ animated: true });
+      }}
     >
       {empty ? (
         <ThemedText themeColor="mutedForeground" style={styles.placeholder}>

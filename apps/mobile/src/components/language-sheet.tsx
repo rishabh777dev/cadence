@@ -10,6 +10,7 @@ import { Check } from "lucide-react-native";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { GlassSurface } from "@/components/glass";
 import { ThemedText } from "@/components/themed-text";
 import { Fonts, Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
@@ -46,12 +47,12 @@ export function LanguageSheet({
         accessibilityRole="button"
         accessibilityLabel="Close language picker"
       />
-      <View
+      <GlassSurface
+        variant="floating"
+        borderRadius={Radius["2xl"]}
         style={[
           styles.sheet,
           {
-            backgroundColor: theme.card,
-            borderColor: theme.cardRing,
             // Clear the home indicator, with a floor so it never hugs the edge.
             paddingBottom: Math.max(insets.bottom, Spacing.four) + Spacing.two,
           },
@@ -99,7 +100,7 @@ export function LanguageSheet({
             );
           })}
         </ScrollView>
-      </View>
+      </GlassSurface>
     </Modal>
   );
 }

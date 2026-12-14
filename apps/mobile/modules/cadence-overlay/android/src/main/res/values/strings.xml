@@ -1,0 +1,3 @@
+<resources>
+  <string name="cadence_accessibility_description">Detects when a text field or keyboard is open so Cadence can show the floating voice orb and insert dictated text automatically.</string>
+</resources>

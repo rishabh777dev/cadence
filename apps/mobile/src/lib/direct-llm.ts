@@ -4,6 +4,7 @@
  * or Custom / Local OpenAI-compatible endpoints with zero intermediate servers.
  */
 
+import { fetchWithTimeout } from "./http";
 import type { ProviderId } from "./model-discovery";
 
 export interface DirectLLMMessage {
@@ -58,25 +59,28 @@ export async function executeDirectLLM({
 
   // 1. Anthropic Claude
   if (provider === "anthropic") {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "x-api-key": cleanKey,
-        "anthropic-version": "2023-06-01",
-        "Content-Type": "application/json",
+    const res = await fetchWithTimeout(
+      "https://api.anthropic.com/v1/messages",
+      {
+        method: "POST",
+        headers: {
+          "x-api-key": cleanKey,
+          "anthropic-version": "2023-06-01",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 4096,
+          system: effectiveSystem || undefined,
+          messages: filteredMessages.map((m) => ({
+            role: m.role,
+            content: m.content,
+          })),
+          temperature,
+        }),
       },
-      signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
-      body: JSON.stringify({
-        model,
-        max_tokens: 4096,
-        system: effectiveSystem || undefined,
-        messages: filteredMessages.map((m) => ({
-          role: m.role,
-          content: m.content,
-        })),
-        temperature,
-      }),
-    });
+      LLM_TIMEOUT_MS,
+    );
 
     if (!res.ok) {
       const err = await res.text().catch(() => "");
@@ -114,12 +118,15 @@ export async function executeDirectLLM({
       };
     }
 
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
-      body: JSON.stringify(body),
-    });
+    const res = await fetchWithTimeout(
+      endpoint,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      LLM_TIMEOUT_MS,
+    );
 
     if (!res.ok) {
       const err = await res.text().catch(() => "");
@@ -172,16 +179,19 @@ export async function executeDirectLLM({
   let chosenModel = model;
 
   const makeOpenAiReq = async (modelToUse: string) => {
-    return fetch(endpoint, {
-      method: "POST",
-      headers,
-      signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
-      body: JSON.stringify({
-        model: modelToUse,
-        messages: fullMessages,
-        temperature,
-      }),
-    });
+    return fetchWithTimeout(
+      endpoint,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: modelToUse,
+          messages: fullMessages,
+          temperature,
+        }),
+      },
+      LLM_TIMEOUT_MS,
+    );
   };
 
   let res = await makeOpenAiReq(chosenModel);

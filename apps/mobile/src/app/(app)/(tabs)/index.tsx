@@ -5,8 +5,10 @@ import {
   Check,
   Clock,
   Copy,
+  Mic,
   Search,
   Share2,
+  Square,
   Trash2,
   X,
 } from "lucide-react-native";
@@ -21,11 +23,14 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
 import { CadenceMark } from "@/components/cadence-mark";
+import { GlassSurface } from "@/components/glass";
 import { HeaderActions } from "@/components/header-actions";
-import { MicButton } from "@/components/mic-button";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { TranscriptView } from "@/components/transcript-view";
@@ -36,6 +41,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useTheme } from "@/hooks/use-theme";
 import { useDictation } from "@/lib/audio/use-dictation";
 import { type HistoryEntry, useHistory } from "@/lib/history";
+import { useModelConfig } from "@/lib/models";
 
 function dateGroup(ts: number): string {
   const d = new Date(ts);
@@ -72,23 +78,29 @@ function wordCount(text: string): number {
 
 export default function TodayScreen() {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { signedIn } = useAuth();
   const { history, removeHistory } = useHistory();
+  const { provider, voiceModel, configuredKeys } = useModelConfig();
+  const hasVoiceKey = configuredKeys[provider];
 
   const [liveText, setLiveText] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
 
-  const { micState, partial, level, onPressIn, onPressOut } = useDictation({
-    signedIn,
-    onRecordingStart: () => setLiveText(""),
-    onFinal: (t) => {
-      setLiveText(t);
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    },
-  });
+  const { micState, partial, level, onPressIn, onPressOut, cancel } =
+    useDictation({
+      signedIn,
+      onRecordingStart: () => setLiveText(""),
+      onFinal: (t) => {
+        setLiveText(t);
+        void Haptics.notificationAsync(
+          Haptics.NotificationFeedbackType.Success,
+        );
+      },
+    });
 
   const filteredHistory = useMemo(() => {
     if (!searchQuery.trim()) return history;
@@ -140,40 +152,49 @@ export default function TodayScreen() {
         latestTranscript={liveText || partial}
       />
 
-      {/* Guest Mode Notice */}
-      {!signedIn ? (
-        <Pressable
-          onPress={() => router.push("/sign-in")}
-          style={({ pressed }) => [
-            styles.guestBanner,
-            {
-              borderColor: theme.border,
-              backgroundColor: pressed ? theme.secondary : theme.accent,
-            },
-          ]}
+      {/* Voice Engine Liquid Glass Pill */}
+      <Pressable
+        onPress={() => router.push("/(app)/settings/models")}
+        style={({ pressed }) => [pressed && { opacity: 0.78 }]}
+      >
+        <GlassSurface
+          variant={hasVoiceKey ? "card" : "activePill"}
+          borderRadius={Radius.xl}
+          style={styles.statusBanner}
         >
           <ThemedText
-            style={[styles.guestBannerText, { color: theme.accentForeground }]}
+            style={[
+              styles.guestBannerText,
+              {
+                color: hasVoiceKey ? theme.foreground : theme.accentForeground,
+              },
+            ]}
           >
-            Guest Mode · Sign in for Cadence Cloud dictation
+            {hasVoiceKey
+              ? `${provider.toUpperCase()} · ${voiceModel} Ready ✓`
+              : `Voice API Key Required (${provider.toUpperCase()})`}
           </ThemedText>
           <ThemedText
             style={[styles.guestBannerAction, { color: theme.primary }]}
           >
-            Sign in →
+            {hasVoiceKey ? "Models →" : "Setup Key →"}
           </ThemedText>
-        </Pressable>
-      ) : null}
+        </GlassSurface>
+      </Pressable>
 
       {/* Live In-Progress Transcript Preview */}
       {(micState !== "idle" || liveText) && (
-        <View style={styles.liveCardWrap}>
+        <GlassSurface
+          variant="card"
+          borderRadius={Radius.xl}
+          style={styles.liveCardWrap}
+        >
           <TranscriptView
             text={liveText}
             partial={partial}
             placeholder="Listening to your voice…"
           />
-        </View>
+        </GlassSurface>
       )}
 
       {/* Section Header: Recent Transcriptions */}
@@ -193,23 +214,45 @@ export default function TodayScreen() {
         </View>
 
         {history.length > 0 && (
-          <Pressable
-            onPress={() => setSearchOpen((prev) => !prev)}
-            hitSlop={8}
-            style={[styles.searchBtn, { borderColor: theme.border }]}
-          >
-            <Search size={15} color={theme.mutedForeground} />
-          </Pressable>
+          <View style={styles.sectionActionsRow}>
+            <Pressable
+              onPress={() => router.push("/(app)/(tabs)/history")}
+              hitSlop={8}
+            >
+              <GlassSurface
+                variant="activePill"
+                borderRadius={Radius.full}
+                style={styles.historyLinkBtn}
+              >
+                <ThemedText
+                  style={[styles.historyLinkText, { color: theme.foreground }]}
+                >
+                  All History →
+                </ThemedText>
+              </GlassSurface>
+            </Pressable>
+            <Pressable
+              onPress={() => setSearchOpen((prev) => !prev)}
+              hitSlop={8}
+            >
+              <GlassSurface
+                variant="floating"
+                borderRadius={16}
+                style={styles.searchBtn}
+              >
+                <Search size={14} color={theme.foreground} />
+              </GlassSurface>
+            </Pressable>
+          </View>
         )}
       </View>
 
       {/* Search Input */}
       {searchOpen && (
-        <View
-          style={[
-            styles.searchBar,
-            { borderColor: theme.border, backgroundColor: theme.secondary },
-          ]}
+        <GlassSurface
+          variant="card"
+          borderRadius={Radius.full}
+          style={styles.searchBar}
         >
           <Search size={14} color={theme.mutedForeground} />
           <TextInput
@@ -225,24 +268,21 @@ export default function TodayScreen() {
               <X size={14} color={theme.mutedForeground} />
             </Pressable>
           ) : null}
-        </View>
+        </GlassSurface>
       )}
     </View>
   );
 
+  const dockBottom = Math.max(insets.bottom - 4, 10) + 68;
+
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea} edges={["top"]}>
-        {/* Top Header matching desktop branding */}
+        {/* Top Header */}
         <View style={styles.topHeader}>
           <View style={styles.brandRow}>
             <CadenceMark size={26} color={theme.foreground} />
             <ThemedText style={styles.brandTitle}>Cadence</ThemedText>
-            {__DEV__ && (
-              <View style={styles.devBadge}>
-                <ThemedText style={styles.devBadgeText}>DEV</ThemedText>
-              </View>
-            )}
           </View>
           <HeaderActions />
         </View>
@@ -252,7 +292,10 @@ export default function TodayScreen() {
           data={filteredHistory}
           keyExtractor={(item) => item.id}
           ListHeaderComponent={renderHeader}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: dockBottom + 96 },
+          ]}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
             filteredHistory.length === 0 && history.length > 0 ? (
@@ -265,14 +308,10 @@ export default function TodayScreen() {
                 </ThemedText>
               </View>
             ) : history.length === 0 ? (
-              <View
-                style={[
-                  styles.emptyCard,
-                  {
-                    borderColor: theme.cardRing,
-                    backgroundColor: theme.card,
-                  },
-                ]}
+              <GlassSurface
+                variant="card"
+                borderRadius={Radius.xl}
+                style={styles.emptyCard}
               >
                 <Clock size={20} color={theme.mutedForeground} />
                 <ThemedText style={styles.emptyTitle}>
@@ -282,23 +321,19 @@ export default function TodayScreen() {
                   themeColor="mutedForeground"
                   style={styles.emptyHint}
                 >
-                  Tap or hold the microphone below to start speaking. Your
+                  Tap or hold the glass microphone bar below to speak. Your
                   dictated text will appear here automatically.
                 </ThemedText>
-              </View>
-            ) : null
+              </GlassSurface>
+            ) : undefined
           }
           renderItem={({ item }) => {
             const isCopied = copiedId === item.id;
             return (
-              <View
-                style={[
-                  styles.entryCard,
-                  {
-                    borderColor: theme.cardRing,
-                    backgroundColor: theme.card,
-                  },
-                ]}
+              <GlassSurface
+                variant="card"
+                borderRadius={Radius.xl}
+                style={styles.entryCard}
               >
                 <View style={styles.entryHeader}>
                   <ThemedText
@@ -347,43 +382,123 @@ export default function TodayScreen() {
                 </View>
 
                 <ThemedText style={styles.entryText}>{item.text}</ThemedText>
-              </View>
+              </GlassSurface>
             );
           }}
         />
 
-        {/* Floating Docked Mic Action at Bottom */}
-        <View style={styles.floatingFooter} pointerEvents="box-none">
-          {micState === "recording" && (
-            <Waveform level={level} active={micState === "recording"} />
-          )}
-          {micState === "finalizing" && (
-            <View
-              style={[
-                styles.finalizingPill,
-                {
-                  backgroundColor: theme.card,
-                  borderColor: theme.cardRing,
-                },
-              ]}
-            >
-              <ActivityIndicator size="small" color={theme.primary} />
-              <ThemedText
-                style={[
-                  styles.finalizingText,
-                  { color: theme.mutedForeground },
+        {/* Floating Liquid Glass Dictation Mini-Dock above Bottom Nav */}
+        <View
+          style={[styles.dockWrap, { bottom: dockBottom }]}
+          pointerEvents="box-none"
+        >
+          <GlassSurface
+            variant={micState === "recording" ? "activePill" : "floating"}
+            borderRadius={32}
+            style={styles.dockCapsule}
+          >
+            <View style={styles.dockLeft}>
+              <GlassSurface
+                variant="pill"
+                borderRadius={21}
+                style={styles.dockMarkWrap}
+              >
+                <CadenceMark
+                  size={20}
+                  color={
+                    micState === "recording" ? theme.primary : theme.foreground
+                  }
+                />
+              </GlassSurface>
+
+              {micState === "recording" ? (
+                <View style={styles.dockWaveWrap}>
+                  <Waveform
+                    inline
+                    level={level}
+                    active={micState === "recording"}
+                  />
+                </View>
+              ) : (
+                <View style={styles.dockTextCol}>
+                  <ThemedText style={styles.dockTitle} numberOfLines={1}>
+                    {micState === "finalizing"
+                      ? "Polishing transcript…"
+                      : "Tap or hold to dictate"}
+                  </ThemedText>
+                  <ThemedText
+                    themeColor="mutedForeground"
+                    style={styles.dockSubtitle}
+                    numberOfLines={1}
+                  >
+                    {hasVoiceKey
+                      ? `${provider.toUpperCase()} · ${voiceModel}`
+                      : "Configure API key in Models"}
+                  </ThemedText>
+                </View>
+              )}
+            </View>
+
+            <View style={styles.dockActions}>
+              {micState === "recording" && (
+                <Pressable
+                  onPress={() => void cancel()}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel dictation"
+                >
+                  <GlassSurface
+                    variant="pill"
+                    borderRadius={20}
+                    style={styles.dockSecondaryBtn}
+                  >
+                    <X size={16} color={theme.destructive} strokeWidth={2.4} />
+                  </GlassSurface>
+                </Pressable>
+              )}
+
+              <Pressable
+                onPressIn={onPressIn}
+                onPressOut={onPressOut}
+                disabled={micState === "finalizing"}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  micState === "recording"
+                    ? "Stop dictation"
+                    : "Start dictation"
+                }
+                style={({ pressed }) => [
+                  styles.dockMicOrb,
+                  {
+                    backgroundColor:
+                      micState === "recording"
+                        ? theme.destructive
+                        : theme.primary,
+                    opacity: pressed ? 0.85 : 1,
+                    shadowColor:
+                      micState === "recording"
+                        ? theme.destructive
+                        : theme.primary,
+                  },
                 ]}
               >
-                TRANSCRIBING…
-              </ThemedText>
+                {micState === "finalizing" ? (
+                  <ActivityIndicator
+                    size="small"
+                    color={theme.primaryForeground}
+                  />
+                ) : micState === "recording" ? (
+                  <Square
+                    size={15}
+                    color={theme.primaryForeground}
+                    fill={theme.primaryForeground}
+                  />
+                ) : (
+                  <Mic size={19} color={theme.primaryForeground} />
+                )}
+              </Pressable>
             </View>
-          )}
-          <MicButton
-            state={micState}
-            level={level}
-            onPressIn={onPressIn}
-            onPressOut={onPressOut}
-          />
+          </GlassSurface>
         </View>
       </SafeAreaView>
     </ThemedView>
@@ -408,54 +523,37 @@ const styles = StyleSheet.create({
   },
   brandTitle: {
     fontFamily: Fonts.serif,
-    fontSize: 22,
+    fontSize: 25,
     fontWeight: "600",
-    letterSpacing: -0.3,
-  },
-  devBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 1.5,
-    borderRadius: Radius.sm,
-    backgroundColor: "rgba(234, 179, 8, 0.15)",
-    borderWidth: 1,
-    borderColor: "rgba(234, 179, 8, 0.3)",
-  },
-  devBadgeText: {
-    fontFamily: Fonts.mono,
-    fontSize: 9,
-    fontWeight: "700",
-    color: "#EAB308",
-    letterSpacing: 0.8,
+    letterSpacing: -0.4,
   },
   listContent: {
     paddingHorizontal: Spacing.four,
-    paddingBottom: 160,
     gap: Spacing.two,
   },
   listHeader: {
     gap: Spacing.two,
     marginBottom: Spacing.one,
   },
-  guestBanner: {
+  statusBanner: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    borderWidth: 1,
-    borderRadius: Radius.lg,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    paddingVertical: Spacing.two + 2,
   },
   guestBannerText: {
     fontFamily: Fonts.sansMedium,
-    fontSize: 12,
+    fontSize: 12.5,
     flex: 1,
   },
   guestBannerAction: {
     fontFamily: Fonts.sansSemiBold,
-    fontSize: 12,
+    fontSize: 12.5,
     marginLeft: Spacing.two,
   },
   liveCardWrap: {
+    paddingHorizontal: Spacing.three,
     marginVertical: Spacing.one,
   },
   sectionRow: {
@@ -466,38 +564,48 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.one,
   },
   sectionTitle: {
-    fontSize: 18,
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 17,
   },
   sectionSubtitle: {
     fontSize: 12,
     marginTop: 2,
   },
+  sectionActionsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  historyLinkBtn: {
+    height: 32,
+    paddingHorizontal: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  historyLinkText: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 12,
+  },
   searchBtn: {
     width: 32,
     height: 32,
-    borderRadius: Radius.full,
-    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
-    borderRadius: Radius.full,
-    borderWidth: 1,
     paddingHorizontal: Spacing.three,
-    height: 40,
+    height: 42,
     gap: Spacing.two,
     marginVertical: Spacing.one,
   },
   searchInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 13.5,
     fontFamily: Fonts.sans,
   },
   entryCard: {
-    borderRadius: Radius.xl,
-    borderWidth: 1,
     padding: Spacing.three + 2,
     gap: Spacing.one + 2,
     marginVertical: 4,
@@ -509,7 +617,7 @@ const styles = StyleSheet.create({
   },
   entryMeta: {
     fontFamily: Fonts.mono,
-    fontSize: 11,
+    fontSize: 10.5,
     letterSpacing: 0.5,
   },
   entryActions: {
@@ -530,8 +638,6 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
   emptyCard: {
-    borderRadius: Radius.xl,
-    borderWidth: 1,
     padding: Spacing.five,
     alignItems: "center",
     justifyContent: "center",
@@ -555,33 +661,71 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 13,
   },
-  floatingFooter: {
+  dockWrap: {
     position: "absolute",
-    bottom: 85,
     left: 0,
     right: 0,
-    alignItems: "center",
-    gap: Spacing.two,
+    paddingHorizontal: Spacing.four,
   },
-  finalizingPill: {
+  dockCapsule: {
+    height: 62,
+    paddingLeft: 10,
+    paddingRight: 10,
     flexDirection: "row",
     alignItems: "center",
-    gap: Spacing.two,
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.two,
-    borderRadius: Radius.full,
-    borderWidth: 1,
-    shadowColor: "#000",
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 5,
+    justifyContent: "space-between",
+    gap: 10,
   },
-  finalizingText: {
+  dockLeft: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  dockMarkWrap: {
+    width: 42,
+    height: 42,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dockTextCol: {
+    flex: 1,
+    gap: 1,
+  },
+  dockTitle: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 14,
+  },
+  dockSubtitle: {
     fontFamily: Fonts.mono,
-    fontSize: 10,
-    letterSpacing: 1.4,
-    fontWeight: "600",
-    textTransform: "uppercase",
+    fontSize: 10.5,
+  },
+  dockWaveWrap: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  dockActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  dockSecondaryBtn: {
+    width: 38,
+    height: 38,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dockMicOrb: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 6,
   },
 });
