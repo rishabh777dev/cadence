@@ -32,8 +32,9 @@ import { defaultLanguage, ONBOARDING_LANGUAGES } from "@renderer/lib/languages";
 import {
   type AvailableModel,
   buildVoiceItems,
-  FREESTYLE_CLOUD_MODEL_ID,
-  FREESTYLE_CLOUD_PROVIDER_ID,
+  CADENCE_CLOUD_MODEL_ID,
+  CADENCE_CLOUD_PROVIDER_ID,
+  isCadenceCloudProvider,
   type MlxAsrStatus,
   PROVIDER_DISPLAY_NAMES,
   PROVIDER_KEY_URLS,
@@ -357,20 +358,19 @@ export default function OnboardingPage(): React.JSX.Element {
 
   const commitFreestyleCloudDefault = useCallback(() => {
     const model = available.find(
-      (m) =>
-        m.provider_id === FREESTYLE_CLOUD_PROVIDER_ID && m.type === "voice",
+      (m) => isCadenceCloudProvider(m.provider_id) && m.type === "voice",
     );
     if (model) {
       setSelectedModel(model);
       setSelectedWhisperDefId(null);
       setSelectedMlxDefId(null);
     }
-    const modelId = model?.model_id ?? FREESTYLE_CLOUD_MODEL_ID;
+    const modelId = model?.model_id ?? CADENCE_CLOUD_MODEL_ID;
     const modelName = model?.model_name ?? "Cadence Transcribe";
     getClient()
       .api.models.configured.$post({
         json: {
-          provider: FREESTYLE_CLOUD_PROVIDER_ID,
+          provider: CADENCE_CLOUD_PROVIDER_ID,
           model_id: modelId,
           model_name: modelName,
           type: "voice",
@@ -383,7 +383,7 @@ export default function OnboardingPage(): React.JSX.Element {
 
   const selectCloudModel = useCallback(
     (model: AvailableModel) => {
-      if (model.provider_id === FREESTYLE_CLOUD_PROVIDER_ID) {
+      if (isCadenceCloudProvider(model.provider_id)) {
         void (async () => {
           const user = cloudUser ? await cloudRefresh() : await cloudSignIn();
           if (!user) return;
@@ -518,11 +518,8 @@ export default function OnboardingPage(): React.JSX.Element {
   const recommended: VoiceItem | undefined =
     mlxQwen && mlxStatus?.canRun ? mlxQwen : (whisperBase ?? mlxQwen);
 
-  // Auto-setup: once the MLX capability check and cloud session both settle,
-  // commit a default local model. Signed in → Freestyle Cloud is the default
-  // and the on-device fallback downloads silently in the background. Signed
-  // out → the on-device model is the default; download starts from the
-  // setup panel when the user taps Download.
+  // Record recommended local metadata once runtime detection resolves, without
+  // forcing an automatic background model download or locking users into local mode.
   useEffect(() => {
     if (
       autoPicked.current ||
@@ -530,34 +527,20 @@ export default function OnboardingPage(): React.JSX.Element {
       !mlxResolved ||
       !recommended?.defId ||
       !recommended.localEngine
-    )
+    ) {
       return;
+    }
     autoPicked.current = true;
     lastLocalSetupRef.current = {
       defId: recommended.defId,
       engine: recommended.localEngine,
     };
-    selectLocalModel(
-      recommended.defId,
-      recommended.name,
-      recommended.localEngine,
-      "auto",
-      !cloudUser,
-    );
     if (cloudUser) {
       commitFreestyleCloudDefault();
-      if (recommended.status === "not_downloaded" && !window.api?.isE2E) {
-        capture("onboarding_model_auto_setup", {
-          model_id: recommended.modelId,
-        });
-        downloadLocalModel(recommended.defId, recommended.localEngine);
-      }
     }
   }, [
     recommended,
-    selectLocalModel,
     mlxResolved,
-    downloadLocalModel,
     cloudLoading,
     cloudUser,
     commitFreestyleCloudDefault,
@@ -669,6 +652,18 @@ export default function OnboardingPage(): React.JSX.Element {
     navigate("/today", { replace: true });
   }, [navigate]);
 
+  const skipOnboarding = useCallback(() => {
+    capture("onboarding_skipped", { step });
+    finishSetup();
+  }, [finishSetup, step]);
+
+  const byokReadyModel =
+    selectedModel &&
+    !isCadenceCloudProvider(selectedModel.provider_id) &&
+    apiKeys.has(selectedModel.provider_id)
+      ? selectedModel
+      : null;
+
   // Whether the chosen voice model is ready to use (downloaded / has a key).
   const chosenReady =
     !!chosen &&
@@ -685,8 +680,8 @@ export default function OnboardingPage(): React.JSX.Element {
     }
     return recommended;
   })();
-  const showLocalSetupPanel = !cloudUser;
-  const mustHaveLocalReady = chosen?.kind === "local" && !chosenReady;
+  const showLocalSetupPanel =
+    !cloudUser && (!selectedModel || chosen?.kind === "local");
   const localSetupActive =
     localSetupModel?.kind === "local" &&
     (localSetupModel.status === "downloading" ||
@@ -711,12 +706,36 @@ export default function OnboardingPage(): React.JSX.Element {
   }, [localSetupModel, downloadLocalModel]);
 
   return (
-    <div className="glass-window-shell glass-content flex h-screen flex-col">
+    <div className="glass-window-shell glass-content relative flex h-screen flex-col">
       {!isFullscreen && (
         <div
-          className="h-9 shrink-0"
+          className="flex h-10 shrink-0 items-center justify-end px-4"
           style={{ WebkitAppRegion: "drag" } as React.CSSProperties}
-        />
+        >
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={skipOnboarding}
+            style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
+            className="text-muted-foreground hover:text-foreground h-7 gap-1.5 text-[12px]"
+          >
+            <span>Skip setup</span>
+            <ArrowRight className="size-3.5" />
+          </Button>
+        </div>
+      )}
+      {isFullscreen && (
+        <div className="flex shrink-0 justify-end px-5 pt-3">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={skipOnboarding}
+            className="text-muted-foreground hover:text-foreground h-7 gap-1.5 text-[12px]"
+          >
+            <span>Skip setup</span>
+            <ArrowRight className="size-3.5" />
+          </Button>
+        </div>
       )}
 
       <div
@@ -748,25 +767,45 @@ export default function OnboardingPage(): React.JSX.Element {
             user={cloudUser}
             signingIn={cloudSigningIn}
             error={cloudError}
+            byokModel={byokReadyModel}
             onSignIn={() => {
               capture("onboarding_cloud_signin_clicked");
               void cloudSignIn().then((u) => {
                 if (u) capture("onboarding_cloud_signin_succeeded");
               });
             }}
+            onOpenByok={() => {
+              capture("onboarding_byok_opened");
+              setSelectorSource("cloud");
+              setShowSelector(true);
+            }}
+            onOpenLocal={() => {
+              capture("onboarding_cloud_step_completed", {
+                signed_in: false,
+                skipped: true,
+                mode: "local",
+              });
+              if (recommended?.defId && recommended.localEngine) {
+                selectLocalModel(
+                  recommended.defId,
+                  recommended.name,
+                  recommended.localEngine,
+                  "selector",
+                  true,
+                );
+              }
+              setStep("permissions");
+            }}
             onContinue={() => {
               capture("onboarding_cloud_step_completed", {
-                signed_in: true,
+                signed_in: !!cloudUser,
+                byok: !!byokReadyModel,
                 skipped: false,
               });
               setStep("permissions");
             }}
             onSkip={() => {
-              capture("onboarding_cloud_step_completed", {
-                signed_in: false,
-                skipped: true,
-              });
-              setStep("permissions");
+              skipOnboarding();
             }}
           />
         )}
@@ -778,6 +817,14 @@ export default function OnboardingPage(): React.JSX.Element {
             localModel={showLocalSetupPanel ? localSetupModel : undefined}
             onDownloadLocal={startLocalDownload}
             onRetryLocal={retryLocalDownload}
+            onUseByok={() => {
+              setSelectorSource("cloud");
+              setShowSelector(true);
+            }}
+            onChooseLocalModel={() => {
+              setSelectorSource("local");
+              setShowSelector(true);
+            }}
             onBack={() => {
               capture("onboarding_language_back_clicked");
               setStep("permissions");
@@ -801,9 +848,16 @@ export default function OnboardingPage(): React.JSX.Element {
             localModel={showLocalSetupPanel ? localSetupModel : undefined}
             onDownloadLocal={startLocalDownload}
             onRetryLocal={retryLocalDownload}
-            canFinish={!mustHaveLocalReady}
+            onUseByok={() => {
+              setSelectorSource("cloud");
+              setShowSelector(true);
+            }}
+            onChooseLocalModel={() => {
+              setSelectorSource("local");
+              setShowSelector(true);
+            }}
             finishBlockedReason={
-              mustHaveLocalReady
+              !chosenReady
                 ? localSetupActive
                   ? "downloading"
                   : "notReady"
@@ -1083,19 +1137,25 @@ function CloudStep({
   user,
   signingIn,
   error,
+  byokModel,
   onSignIn,
+  onOpenByok,
+  onOpenLocal,
   onContinue,
   onSkip,
 }: {
   user: CloudUser | null;
   signingIn: boolean;
   error: string | null;
+  byokModel: AvailableModel | null;
   onSignIn: () => void;
+  onOpenByok: () => void;
+  onOpenLocal: () => void;
   onContinue: () => void;
   onSkip: () => void;
 }): React.JSX.Element {
   return (
-    <div className="flex w-full max-w-[420px] flex-col items-center text-center">
+    <div className="flex w-full max-w-[440px] flex-col items-center text-center">
       <img
         src={markLight}
         alt="Cadence"
@@ -1112,8 +1172,9 @@ function CloudStep({
         <span className="serif-italic text-primary">Cadence</span>
       </h1>
 
-      <p className="text-muted-foreground mt-3 max-w-[340px] text-[14px] leading-relaxed">
-        Fast, private voice dictation and AI text transformation.
+      <p className="text-muted-foreground mt-3 max-w-[360px] text-[14px] leading-relaxed">
+        Fast, private voice dictation. Choose your own API key, run locally on
+        device, or skip setup for now.
       </p>
 
       {user ? (
@@ -1141,25 +1202,65 @@ function CloudStep({
           </div>
           <Check className="text-accent-foreground size-4 shrink-0" />
         </div>
+      ) : byokModel ? (
+        <div className="border-border bg-card mt-6 flex w-full items-center gap-3 rounded-[12px] border p-4 text-left shadow-sm">
+          <div className="bg-accent border-primary/20 flex size-9 shrink-0 items-center justify-center rounded-full border">
+            <Key className="text-accent-foreground size-4" />
+          </div>
+          <div className="min-w-0 flex-1 leading-tight">
+            <div className="text-foreground truncate text-[14px] font-medium">
+              {byokModel.model_name}
+            </div>
+            <div className="text-muted-foreground truncate text-[12px]">
+              {PROVIDER_DISPLAY_NAMES[byokModel.provider_id] ??
+                byokModel.provider_id}{" "}
+              · API key connected
+            </div>
+          </div>
+          <Button variant="outline" size="xs" onClick={onOpenByok}>
+            Change
+          </Button>
+        </div>
       ) : (
         <div className="mt-6 flex w-full flex-col gap-3">
-          {/* Primary Option: Free, Offline, Local AI */}
+          {/* Option 1: Bring Your Own API Key (zero download, instant setup) */}
           <button
             type="button"
-            onClick={onSkip}
+            onClick={onOpenByok}
             className="group flex w-full flex-col items-center justify-center rounded-[12px] bg-primary px-5 py-3.5 text-center text-primary-foreground shadow-sm transition-all hover:bg-primary/90 active:scale-[0.99]"
           >
             <div className="flex items-center gap-2 text-[14.5px] font-medium">
-              <Sparkles className="size-4 shrink-0 opacity-90" />
-              <span>Continue with On-Device AI</span>
+              <Key className="size-4 shrink-0 opacity-90" />
+              <span>Use Your Own API Key (BYOK)</span>
               <ArrowRight className="size-3.5 opacity-70 transition-transform group-hover:translate-x-0.5" />
             </div>
-            <span className="mt-0.5 text-[11.5px] font-normal opacity-80">
-              100% Free · Private & Offline · No account needed
+            <span className="mt-0.5 text-[11.5px] font-normal opacity-85">
+              Groq, OpenAI, Deepgram, ElevenLabs, Soniox · No model download
             </span>
           </button>
 
-          {/* Secondary Option: Cadence Cloud */}
+          {/* Option 2: On-Device Local AI (Whisper / MLX) */}
+          <button
+            type="button"
+            onClick={onOpenLocal}
+            className="flex w-full items-center justify-between rounded-[11px] border border-border/80 bg-card/80 px-4 py-3 text-left text-foreground transition-colors hover:bg-muted/70 hover:border-border"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Sparkles className="size-4 shrink-0 text-primary" />
+              <div className="min-w-0">
+                <div className="text-[13.5px] font-medium">
+                  Use Free On-Device AI (Local)
+                </div>
+                <div className="text-muted-foreground text-[11.5px]">
+                  Private & offline · Requires downloading a Whisper or MLX
+                  model
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="size-3.5 shrink-0 text-muted-foreground/70" />
+          </button>
+
+          {/* Option 3: Cadence Cloud */}
           <button
             type="button"
             onClick={onSignIn}
@@ -1190,31 +1291,41 @@ function CloudStep({
             <ShieldCheck className="size-4 shrink-0 text-primary mt-0.5" />
             <div className="text-[12px] leading-snug">
               <p className="font-medium text-foreground">
-                Cadence Cloud is in private preview
+                Cadence Cloud is unavailable right now
               </p>
               <p className="mt-0.5 text-muted-foreground">
                 {error.includes("private preview") ||
                 error.includes("unavailable")
                   ? error
-                  : "You can continue immediately with fast on-device Whisper models without an account."}
+                  : "You can add your own API key (Groq, OpenAI, Deepgram) or run a local Whisper model."}
               </p>
               <button
                 type="button"
-                onClick={onSkip}
+                onClick={onOpenByok}
                 className="mt-2 inline-flex items-center gap-1 font-medium text-primary hover:underline text-[12px]"
               >
-                Continue locally now <ArrowRight className="size-3" />
+                Add API key instead <ArrowRight className="size-3" />
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {user && (
+      {(user || byokModel) && (
         <Button variant="ink" onClick={onContinue} className="mt-6 w-full">
           Continue
           <ArrowRight data-icon="inline-end" />
         </Button>
+      )}
+
+      {!user && !byokModel && (
+        <button
+          type="button"
+          onClick={onSkip}
+          className="text-muted-foreground hover:text-foreground mt-4 text-[12px] underline-offset-4 hover:underline"
+        >
+          Skip onboarding and configure later
+        </button>
       )}
     </div>
   );
@@ -1255,6 +1366,8 @@ function LanguageStep({
   localModel,
   onDownloadLocal,
   onRetryLocal,
+  onUseByok,
+  onChooseLocalModel,
   onBack,
   onContinue,
 }: {
@@ -1263,6 +1376,8 @@ function LanguageStep({
   localModel: VoiceItem | undefined;
   onDownloadLocal: () => void;
   onRetryLocal: () => void;
+  onUseByok: () => void;
+  onChooseLocalModel: () => void;
   onBack: () => void;
   onContinue: () => void;
 }): React.JSX.Element {
@@ -1303,6 +1418,26 @@ function LanguageStep({
         onDownload={onDownloadLocal}
         onRetry={onRetryLocal}
       />
+
+      {localModel && localModel.status !== "ready" && (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-4 text-[12px]">
+          <button
+            type="button"
+            onClick={onUseByok}
+            className="text-primary inline-flex items-center gap-1.5 font-medium hover:underline"
+          >
+            <Key className="size-3.5" />
+            Don&apos;t download — use my own API key (BYOK)
+          </button>
+          <button
+            type="button"
+            onClick={onChooseLocalModel}
+            className="text-muted-foreground hover:text-foreground hover:underline"
+          >
+            Choose another local model
+          </button>
+        </div>
+      )}
 
       <div className="mt-7 flex items-center justify-between">
         <Button variant="outline" onClick={onBack}>
@@ -1378,7 +1513,7 @@ function ModelSelectorOverlay({
     onSelectCloud(model);
     if (keyProviders.has(model.provider_id)) {
       onClose();
-    } else if (model.provider_id === FREESTYLE_CLOUD_PROVIDER_ID) {
+    } else if (isCadenceCloudProvider(model.provider_id)) {
       // Keep the selector open while the account flow runs; close only after
       // cloudUser updates and the selected model becomes ready.
     } else {
@@ -1636,7 +1771,8 @@ function TutorialStep({
   localModel,
   onDownloadLocal,
   onRetryLocal,
-  canFinish,
+  onUseByok,
+  onChooseLocalModel,
   finishBlockedReason,
   onStartRecording,
   onCancelRecording,
@@ -1652,7 +1788,8 @@ function TutorialStep({
   localModel: VoiceItem | undefined;
   onDownloadLocal: () => void;
   onRetryLocal: () => void;
-  canFinish: boolean;
+  onUseByok: () => void;
+  onChooseLocalModel: () => void;
   finishBlockedReason: "downloading" | "notReady" | null;
   onStartRecording: () => void;
   onCancelRecording: () => void;
@@ -1674,6 +1811,26 @@ function TutorialStep({
         onDownload={onDownloadLocal}
         onRetry={onRetryLocal}
       />
+
+      {localModel && localModel.status !== "ready" && (
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-4 text-[12px]">
+          <button
+            type="button"
+            onClick={onUseByok}
+            className="text-primary inline-flex items-center gap-1.5 font-medium hover:underline"
+          >
+            <Key className="size-3.5" />
+            Skip download — use API key (BYOK)
+          </button>
+          <button
+            type="button"
+            onClick={onChooseLocalModel}
+            className="text-muted-foreground hover:text-foreground hover:underline"
+          >
+            Choose another local model
+          </button>
+        </div>
+      )}
 
       {/* Hotkey rebind — a single minimal control */}
       <div className="mt-5 flex justify-center">
@@ -1710,20 +1867,22 @@ function TutorialStep({
         )}
       </div>
 
-      <div className="mt-7 flex items-center justify-between">
+      <div className="mt-7 flex items-center justify-between gap-4">
         <Button variant="outline" onClick={onBack}>
           {t("common.back")}
         </Button>
         <div className="flex flex-col items-end gap-1.5">
-          {!canFinish && finishBlockedReason && (
+          {finishBlockedReason && (
             <p className="text-muted-foreground text-[11px]">
               {finishBlockedReason === "downloading"
-                ? t("onboarding.modelSetup.waitingWhileDownloading")
-                : t("onboarding.modelSetup.waitingToFinish")}
+                ? "Download continues in background — you can finish setup now."
+                : "You can download a model or add an API key anytime in Models."}
             </p>
           )}
-          <Button variant="default" onClick={onFinish} disabled={!canFinish}>
-            {t("onboarding.tutorial.finish")}
+          <Button variant="default" onClick={onFinish}>
+            {finishBlockedReason
+              ? "Finish without waiting"
+              : t("onboarding.tutorial.finish")}
             <ArrowRight data-icon="inline-end" />
           </Button>
         </div>
