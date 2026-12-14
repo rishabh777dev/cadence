@@ -90,7 +90,7 @@ export class PluginViewManager {
 
     // First visit — create a new view in this plugin's own session partition.
     const partition = `persist:plugin-${slug}`;
-    this.installServerAuth(partition);
+    this.installServerAuth(partition, slug);
     const view = new WebContentsView({
       webPreferences: {
         preload: this.preloadPath,
@@ -132,21 +132,22 @@ export class PluginViewManager {
    *
    * Installed once per partition; Electron persists the session across views.
    */
-  private installServerAuth(partition: string): void {
+  private installServerAuth(partition: string, pluginSlug: string): void {
     if (this.authInstalledPartitions.has(partition)) return;
     this.authInstalledPartitions.add(partition);
 
     const sess = session.fromPartition(partition);
     sess.webRequest.onBeforeSendHeaders((details, callback) => {
-      const token = this.getServerToken();
-      if (!token || !this.isServerOrigin(details.url)) {
+      if (!this.isServerOrigin(details.url)) {
         callback({ requestHeaders: details.requestHeaders });
         return;
       }
+      const token = this.getServerToken();
       callback({
         requestHeaders: {
           ...details.requestHeaders,
-          ...bearerAuthHeaders(token),
+          "x-cadence-plugin": pluginSlug,
+          ...(token ? bearerAuthHeaders(token) : {}),
         },
       });
     });

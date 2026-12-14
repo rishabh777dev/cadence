@@ -91,10 +91,18 @@ static int parse_key_name(const char *name) {
     if (strcasecmp(name, "PageUp") == 0) return KEY_PAGEUP;
     if (strcasecmp(name, "PageDown") == 0) return KEY_PAGEDOWN;
     if (strcasecmp(name, "CapsLock") == 0) return KEY_CAPSLOCK;
+    if (strcasecmp(name, "NumLock") == 0) return KEY_NUMLOCK;
     if (strcasecmp(name, "Pause") == 0) return KEY_PAUSE;
     if (strcasecmp(name, "Insert") == 0) return KEY_INSERT;
     if (strcasecmp(name, "MouseButton4") == 0 || strcasecmp(name, "Mouse4") == 0) return BTN_SIDE;
     if (strcasecmp(name, "MouseButton5") == 0 || strcasecmp(name, "Mouse5") == 0) return BTN_EXTRA;
+    if (strcasecmp(name, "RightAlt") == 0 || strcasecmp(name, "RightOption") == 0) return KEY_RIGHTALT;
+    if (strcasecmp(name, "RightControl") == 0 || strcasecmp(name, "RightCtrl") == 0) return KEY_RIGHTCTRL;
+    if (strcasecmp(name, "RightShift") == 0) return KEY_RIGHTSHIFT;
+    if (strcasecmp(name, "RightSuper") == 0 ||
+        strcasecmp(name, "RightMeta") == 0 ||
+        strcasecmp(name, "RightCommand") == 0 ||
+        strcasecmp(name, "RightCmd") == 0) return KEY_RIGHTMETA;
 
     /* Function keys */
     if (name[0] == 'F' || name[0] == 'f') {
@@ -240,6 +248,7 @@ static const char *keycode_to_record_name(int code) {
     if (code == KEY_PAGEUP) return "PageUp";
     if (code == KEY_PAGEDOWN) return "PageDown";
     if (code == KEY_CAPSLOCK) return "CapsLock";
+    if (code == KEY_NUMLOCK) return "NumLock";
     if (code == KEY_PAUSE) return "Pause";
     if (code == KEY_INSERT) return "Insert";
     if (code == BTN_SIDE) return "MouseButton4";
@@ -364,71 +373,104 @@ int main(int argc, char *argv[]) {
     printf("READY\n");
     fflush(stdout);
 
+    int idle_ticks = 0;
     while (g_running) {
         int ret = poll(pollfds, nfds + 1, 1000);
         if (ret < 0) {
             if (errno == EINTR) continue;
             break;
         }
-        if (ret == 0) continue;
+
+        /* Periodically rescan /dev/input/ when idle (or after hot-unplug) so Bluetooth keyboards work without restart. */
+        int need_rescan = 0;
+        if (ret == 0) {
+            if (!g_isKeyDown && ++idle_ticks >= 5) {
+                idle_ticks = 0;
+                need_rescan = 1;
+            }
+        } else {
+            idle_ticks = 0;
+        }
 
         /* Check stdin for parent death */
-        if (pollfds[nfds].revents & (POLLHUP | POLLERR)) {
+        if (ret > 0 && (pollfds[nfds].revents & (POLLHUP | POLLERR))) {
             break;
         }
 
-        for (int i = 0; i < nfds; i++) {
-            if (!(pollfds[i].revents & POLLIN)) continue;
-
-            struct input_event ev;
-            while (read(fds[i], &ev, sizeof(ev)) == sizeof(ev)) {
-                if (ev.type != EV_KEY) continue;
-                int pressed = (ev.value == 1); /* 1=press, 0=release, 2=repeat */
-                int released = (ev.value == 0);
-
-                if (!pressed && !released) continue; /* skip autorepeat */
-
-                int code = ev.code;
-
-                if (g_record_mode) {
-                    handle_record_event(code, pressed);
+        if (ret > 0) {
+            for (int i = 0; i < nfds; i++) {
+                if (pollfds[i].revents & (POLLHUP | POLLERR)) {
+                    need_rescan = 1;
                     continue;
                 }
+                if (!(pollfds[i].revents & POLLIN)) continue;
 
-                int is_mod = is_ctrl(code) || is_alt(code) || is_shift(code) || is_meta(code);
+                struct input_event ev;
+                while (read(fds[i], &ev, sizeof(ev)) == sizeof(ev)) {
+                    if (ev.type != EV_KEY) continue;
+                    int pressed = (ev.value == 1); /* 1=press, 0=release, 2=repeat */
+                    int released = (ev.value == 0);
 
-                if (is_mod) {
-                    update_modifier(code, pressed);
-                }
+                    if (!pressed && !released) continue; /* skip autorepeat */
 
-                /* Modifier released while active -- cancel */
-                if (g_isKeyDown && released && is_mod && !modifiers_satisfied()) {
-                    g_isKeyDown = 0;
-                    printf("KEY_UP\n");
-                    fflush(stdout);
-                }
+                    int code = ev.code;
 
-                if (g_modifiersOnly) {
-                    if (pressed && !g_isKeyDown && modifiers_satisfied()) {
-                        g_isKeyDown = 1;
-                        printf("KEY_DOWN\n");
-                        fflush(stdout);
-                    } else if (released && g_isKeyDown && !modifiers_satisfied()) {
+                    if (g_record_mode) {
+                        handle_record_event(code, pressed);
+                        continue;
+                    }
+
+                    int is_mod = is_ctrl(code) || is_alt(code) || is_shift(code) || is_meta(code);
+
+                    if (is_mod) {
+                        update_modifier(code, pressed);
+                    }
+
+                    /* Modifier released while active -- cancel */
+                    if (g_isKeyDown && released && is_mod && !modifiers_satisfied()) {
                         g_isKeyDown = 0;
                         printf("KEY_UP\n");
                         fflush(stdout);
                     }
-                } else if (code == g_targetKey) {
-                    if (pressed && !g_isKeyDown && modifiers_satisfied()) {
-                        g_isKeyDown = 1;
-                        printf("KEY_DOWN\n");
-                        fflush(stdout);
-                    } else if (released && g_isKeyDown) {
-                        g_isKeyDown = 0;
-                        printf("KEY_UP\n");
-                        fflush(stdout);
+
+                    if (g_modifiersOnly) {
+                        if (pressed && !g_isKeyDown && modifiers_satisfied()) {
+                            g_isKeyDown = 1;
+                            printf("KEY_DOWN\n");
+                            fflush(stdout);
+                        } else if (released && g_isKeyDown && !modifiers_satisfied()) {
+                            g_isKeyDown = 0;
+                            printf("KEY_UP\n");
+                            fflush(stdout);
+                        }
+                    } else if (code == g_targetKey) {
+                        if (pressed && !g_isKeyDown && modifiers_satisfied()) {
+                            g_isKeyDown = 1;
+                            printf("KEY_DOWN\n");
+                            fflush(stdout);
+                        } else if (released && g_isKeyDown) {
+                            g_isKeyDown = 0;
+                            printf("KEY_UP\n");
+                            fflush(stdout);
+                        }
                     }
                 }
+            }
+        }
+
+        if (need_rescan && !g_isKeyDown) {
+            int next_fds[MAX_DEVICES];
+            int next_nfds = open_input_devices(next_fds, MAX_DEVICES);
+            if (next_nfds > 0) {
+                for (int i = 0; i < nfds; i++) close(fds[i]);
+                nfds = next_nfds;
+                for (int i = 0; i < nfds; i++) {
+                    fds[i] = next_fds[i];
+                    pollfds[i].fd = fds[i];
+                    pollfds[i].events = POLLIN;
+                }
+                pollfds[nfds].fd = STDIN_FILENO;
+                pollfds[nfds].events = POLLIN | POLLHUP;
             }
         }
     }

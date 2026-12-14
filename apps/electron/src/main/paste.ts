@@ -497,7 +497,7 @@ async function pasteLinuxLegacy(
     }
   } else {
     const key = isTerminal ? "ctrl+shift+v" : "ctrl+v";
-    await execAsync(`xdotool key ${key}`);
+    await execAsync(`xdotool key --clearmodifiers ${key}`);
   }
 }
 

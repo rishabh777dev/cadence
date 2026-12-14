@@ -68,35 +68,37 @@ export function buildMagicEditPrompt(params: {
     ? ` The user is working inside ${ctx.app}${ctx.windowTitle ? ` (${ctx.windowTitle})` : ""}.`
     : "";
 
-  let toneInstruction = "";
-  if (params.tone === "professional") {
-    toneInstruction =
-      "\nTone requirement: Write in a polished, professional, business-appropriate tone.";
-  } else if (params.tone === "casual") {
-    toneInstruction =
-      "\nTone requirement: Write in a relaxed, friendly, conversational tone.";
-  } else if (params.tone === "concise") {
-    toneInstruction =
-      "\nTone requirement: Be extremely direct and concise. Eliminate any wordiness.";
-  } else if (params.tone === "academic") {
-    toneInstruction =
-      "\nTone requirement: Use formal academic and articulate vocabulary.";
-  } else if (params.tone === "direct") {
-    toneInstruction =
-      "\nTone requirement: Deliver the message in direct, crisp, high-impact phrasing.";
-  } else if (params.tone === "commits") {
-    toneInstruction =
-      "\nTone requirement: Format in standard git conventional commit syntax (e.g. feat(scope): ..., fix: ...). Use imperative mood and remove conversational fluff.";
-  } else if (params.tone === "docstrings") {
-    toneInstruction =
-      "\nTone requirement: Write technical markdown/docstrings with inline backticks around all code symbols, functions, types, and file paths.";
-  } else if (params.tone === "terminal") {
-    toneInstruction =
-      "\nTone requirement: Extract and output exact, executable shell/CLI commands and flags without conversational words.";
-  } else if (params.tone === "technical") {
-    toneInstruction =
-      "\nTone requirement: High-density, concise engineer-to-engineer technical notes and bullet points.";
-  }
+  const TONE_MAP: Record<string, string> = {
+    professional:
+      "\nTone requirement: Write in a polished, professional, business-appropriate tone.",
+    casual:
+      "\nTone requirement: Write in a relaxed, friendly, conversational tone.",
+    very_casual:
+      "\nTone requirement: Write in a very casual, relaxed chat tone with minimal formality.",
+    polished:
+      "\nTone requirement: Write in a warm, tidy, natural tone without stiffness.",
+    friendly: "\nTone requirement: Write in a warm, approachable, upbeat tone.",
+    warm: "\nTone requirement: Write in a warm, personable, courteous tone.",
+    formal:
+      "\nTone requirement: Write in a formal, composed, businesslike tone.",
+    neutral:
+      "\nTone requirement: Write cleanly and naturally in a balanced neutral tone.",
+    concise:
+      "\nTone requirement: Be extremely direct and concise. Eliminate any wordiness.",
+    academic:
+      "\nTone requirement: Use formal academic and articulate vocabulary.",
+    direct:
+      "\nTone requirement: Deliver the message in direct, crisp, high-impact phrasing.",
+    commits:
+      "\nTone requirement: Format in standard git conventional commit syntax (e.g. feat(scope): ..., fix: ...). Use imperative mood and remove conversational fluff.",
+    docstrings:
+      "\nTone requirement: Write technical markdown/docstrings with inline backticks around all code symbols, functions, types, and file paths.",
+    terminal:
+      "\nTone requirement: Extract and output exact, executable shell/CLI commands and flags without conversational words.",
+    technical:
+      "\nTone requirement: High-density, concise engineer-to-engineer technical notes and bullet points.",
+  };
+  const toneInstruction = params.tone ? (TONE_MAP[params.tone] ?? "") : "";
 
   const customInstruction = params.customPrompt?.trim()
     ? `\nUser's custom instructions:\n${params.customPrompt.trim()}`
@@ -509,7 +511,12 @@ export async function transformWithMagicEdit(
     editedText = editedText.replace(/^[-=_*~]{3,}\r?\n+/, "").trim();
 
     const usage = response.usage as
-      | { promptTokens?: number; completionTokens?: number }
+      | {
+          inputTokens?: number;
+          outputTokens?: number;
+          promptTokens?: number;
+          completionTokens?: number;
+        }
       | undefined;
 
     return {
@@ -517,8 +524,8 @@ export async function transformWithMagicEdit(
       instruction,
       llmProvider: providerId,
       llmModel: modelId,
-      inputTokens: usage?.promptTokens ?? 0,
-      outputTokens: usage?.completionTokens ?? 0,
+      inputTokens: usage?.inputTokens ?? usage?.promptTokens ?? 0,
+      outputTokens: usage?.outputTokens ?? usage?.completionTokens ?? 0,
       costUsd: 0,
     };
   } catch (err) {

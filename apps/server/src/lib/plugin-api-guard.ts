@@ -20,7 +20,9 @@ import { callerPluginSlug } from "./plugins/ui-assets.js";
  * through untouched — their trust is handled by `trustedOriginMiddleware`.
  */
 export const pluginApiGuard: MiddlewareHandler = async (c, next) => {
-  const slug = callerPluginSlug(c.req.header("referer"));
+  const slug =
+    c.req.header("x-cadence-plugin")?.trim() ||
+    callerPluginSlug(c.req.header("referer"));
   if (!slug) return next();
 
   const path = c.req.path;

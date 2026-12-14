@@ -47,9 +47,10 @@ function storageKey(name: string, key: string): string {
  */
 function authorizeStorageAccess(
   referer: string | undefined,
+  headerSlug: string | undefined,
   name: string,
 ): string | null {
-  const caller = callerPluginSlug(referer);
+  const caller = headerSlug?.trim() || callerPluginSlug(referer);
   if (!caller) return null; // first-party renderer / tooling
   if (caller !== pluginSlug(name)) {
     return "cross-plugin storage access is not permitted";
@@ -240,7 +241,11 @@ const plugins = new Hono()
   // its hooks share state.
   .get("/:name/storage/:key", (c) => {
     const { name, key } = c.req.param();
-    const denied = authorizeStorageAccess(c.req.header("referer"), name);
+    const denied = authorizeStorageAccess(
+      c.req.header("referer"),
+      c.req.header("x-cadence-plugin"),
+      name,
+    );
     if (denied) return c.json({ error: denied }, 403);
     if (!storageKeySchema.safeParse(key).success) {
       return c.json({ error: "invalid storage key" }, 400);
@@ -258,7 +263,11 @@ const plugins = new Hono()
     zValidator("json", z.object({ value: z.unknown() })),
     (c) => {
       const { name, key } = c.req.param();
-      const denied = authorizeStorageAccess(c.req.header("referer"), name);
+      const denied = authorizeStorageAccess(
+        c.req.header("referer"),
+        c.req.header("x-cadence-plugin"),
+        name,
+      );
       if (denied) return c.json({ error: denied }, 403);
       if (!storageKeySchema.safeParse(key).success) {
         return c.json({ error: "invalid storage key" }, 400);
@@ -274,7 +283,11 @@ const plugins = new Hono()
   )
   .delete("/:name/storage/:key", (c) => {
     const { name, key } = c.req.param();
-    const denied = authorizeStorageAccess(c.req.header("referer"), name);
+    const denied = authorizeStorageAccess(
+      c.req.header("referer"),
+      c.req.header("x-cadence-plugin"),
+      name,
+    );
     if (denied) return c.json({ error: denied }, 403);
     if (!storageKeySchema.safeParse(key).success) {
       return c.json({ error: "invalid storage key" }, 400);
