@@ -1,3 +1,4 @@
+import { trimSilence } from "./audio-vad";
 import { encodeWavFromFloat32 } from "./wav";
 
 const TARGET_RATE = 16000;
@@ -169,7 +170,13 @@ async function blobToWav16k(blob: Blob): Promise<Blob> {
 
   const mono = mixToMono(decoded);
   const resampled = await resample(mono, decoded.sampleRate, TARGET_RATE);
-  const normalized = normalizeAudio(resampled);
+  const trimmed = trimSilence(resampled, TARGET_RATE);
+  if (trimmed.length === 0) {
+    return new Blob([encodeWavFromFloat32(new Float32Array(0), TARGET_RATE)], {
+      type: "audio/wav",
+    });
+  }
+  const normalized = normalizeAudio(trimmed);
   return new Blob([encodeWavFromFloat32(normalized, TARGET_RATE)], {
     type: "audio/wav",
   });

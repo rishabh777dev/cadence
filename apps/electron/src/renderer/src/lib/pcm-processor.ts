@@ -11,6 +11,10 @@ const TARGET_RATE = 16000;
 const TARGET_CHUNK_MS = 40;
 const TARGET_RMS = 0.08;
 const MAX_AGC_GAIN = 8.0;
+const PRE_ROLL_CHUNKS = 4;
+const SPEECH_ONSET_RMS = 0.0022;
+const SPEECH_ONSET_PEAK = 0.008;
+const MAX_GATE_HOLD_CHUNKS = 15;
 
 class PCMProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -24,12 +28,18 @@ class PCMProcessor extends AudioWorkletProcessor {
     this.writePos = 0;
     this.available = 0;
     this.agcGain = 1.0;
+    this.speechStarted = false;
+    this.silentChunksHeld = 0;
+    this.preRoll = [];
 
     this.port.onmessage = (e) => {
       if (e.data && e.data.type === 'reset') {
         this.writePos = 0;
         this.available = 0;
         this.agcGain = 1.0;
+        this.speechStarted = false;
+        this.silentChunksHeld = 0;
+        this.preRoll = [];
       }
     };
   }
@@ -53,7 +63,7 @@ class PCMProcessor extends AudioWorkletProcessor {
       const readPos = (this.writePos - this.available + this.ringLen) % this.ringLen;
       const outLen = Math.round(this.samplesNeeded / this.ratio);
 
-      // Compute chunk RMS & peak for smooth whisper-mode Adaptive AGC
+      // Compute chunk RMS & peak for smooth whisper-mode Adaptive AGC and VAD onset gate
       let sumSq = 0;
       let maxPeak = 0;
       for (let i = 0; i < outLen; i++) {
@@ -89,7 +99,29 @@ class PCMProcessor extends AudioWorkletProcessor {
         pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
       }
       this.available -= this.samplesNeeded;
-      this.port.postMessage(pcm16.buffer, [pcm16.buffer]);
+
+      if (!this.speechStarted) {
+        this.silentChunksHeld++;
+        if (
+          rms >= SPEECH_ONSET_RMS ||
+          maxPeak >= SPEECH_ONSET_PEAK ||
+          this.silentChunksHeld >= MAX_GATE_HOLD_CHUNKS
+        ) {
+          this.speechStarted = true;
+          for (const buffered of this.preRoll) {
+            this.port.postMessage(buffered, [buffered]);
+          }
+          this.preRoll = [];
+          this.port.postMessage(pcm16.buffer, [pcm16.buffer]);
+        } else {
+          this.preRoll.push(pcm16.buffer);
+          if (this.preRoll.length > PRE_ROLL_CHUNKS) {
+            this.preRoll.shift();
+          }
+        }
+      } else {
+        this.port.postMessage(pcm16.buffer, [pcm16.buffer]);
+      }
     }
 
     return true;

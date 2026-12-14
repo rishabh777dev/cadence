@@ -43,6 +43,7 @@ import { ensureCleanupPromptConfigFresh } from "./editor/prompt-config.js";
 import { buildRewritePrompt } from "./editor/prompts.js";
 import { getRewritePromptContext } from "./editor/rewrite-context.js";
 import { getLlmProvider } from "./llm/registry.js";
+import { findConfiguredLocalLlmFallback } from "./local-fallback.js";
 import {
   FreestyleEventType,
   PipelineStage,
@@ -445,8 +446,56 @@ export async function postProcess(
             destination: resolvedDestination,
             has_app_context: !!effectiveAppContext,
           });
-          log.error(`Freestyle Cloud cleanup failed: ${err}`);
-          cleanedText = normalizedRawText;
+          const localFallback = findConfiguredLocalLlmFallback(llm.provider);
+          if (localFallback) {
+            try {
+              const { personalSurface } = getRewritePromptContext(
+                effectiveAppContext,
+                getCleanupAppAssignments(),
+              );
+              const vocabularyHints = getCleanupVocabularyHints(appContext);
+              const { system, prompt } = buildRewritePrompt(normalizedRawText, {
+                language: options.language,
+                intensity,
+                customPrompt,
+                destination: resolvedDestination,
+                personalTone,
+                personalSurface:
+                  resolvedDestination === "personal" ? personalSurface : null,
+                workTone,
+                emailTone,
+                developerTone,
+                developerTags,
+                overallTone,
+                vocabularyHints,
+              });
+              const chatModel = await createChatModel(
+                localFallback.provider,
+                localFallback.model_id,
+              );
+              const localResult = await cleanupWithModel({
+                model: chatModel,
+                text: normalizedRawText,
+                system,
+                prompt,
+                skipEmptyText: false,
+              });
+              if (localResult.model) {
+                inputTokens = localResult.inputTokens;
+                outputTokens = localResult.outputTokens;
+                llmProvider = localFallback.provider;
+                llmModel = localFallback.model_id;
+                cleanedText = localResult.cleaned;
+              } else {
+                cleanedText = normalizedRawText;
+              }
+            } catch {
+              cleanedText = normalizedRawText;
+            }
+          } else {
+            log.error(`Freestyle Cloud cleanup failed: ${err}`);
+            cleanedText = normalizedRawText;
+          }
         }
       }
     } else if (!(await isCleanupModelSupported(llm.provider, llm.model_id))) {

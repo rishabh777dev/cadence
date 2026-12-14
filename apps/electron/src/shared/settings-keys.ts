@@ -15,6 +15,7 @@ export const SETTINGS_KEYS = {
   cleanupPersonalToneScope: "cleanup_personal_tone_scope",
   cleanupWorkTone: "cleanup_work_tone",
   cleanupWorkToneScope: "cleanup_work_tone_scope",
+  cloudLocalFailover: "cloud_local_failover",
   freestyleCloudPanelExpanded: "freestyle_cloud_panel_expanded",
   hotkey: "hotkey",
   hotkeyMode: "hotkey_mode",

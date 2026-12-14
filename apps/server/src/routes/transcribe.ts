@@ -16,6 +16,10 @@ import { getRewritePromptContext } from "../lib/editor/rewrite-context.js";
 import { formatError } from "../lib/format-error.js";
 import { saveProcessedHistory, saveRawHistory } from "../lib/history-store.js";
 import { getLanguageSetting } from "../lib/language.js";
+import {
+  findReadyLocalVoiceFallback,
+  shouldAttemptLocalFailover,
+} from "../lib/local-fallback.js";
 import { MLX_ASR_PROVIDER_ID } from "../lib/mlx-asr/constants.js";
 import { getMlxModelStatus } from "../lib/mlx-asr/models.js";
 import { canRunMlxAsr, startMlxInBackground } from "../lib/mlx-asr/server.js";
@@ -156,7 +160,7 @@ const transcribeRoute = new Hono().post("/", async (c) => {
       );
     }
 
-    let rawText: string;
+    let rawText = "";
     let transcribeDurationInSeconds: number | undefined;
     const language = getLanguageSetting();
     const api = await createHookApi();
@@ -181,8 +185,8 @@ const transcribeRoute = new Hono().post("/", async (c) => {
       api,
     );
     audioData = beforeTranscribeOutput.audio;
-    const voiceProvider = beforeTranscribeOutput.providerId;
-    const voiceModel = beforeTranscribeOutput.modelId;
+    let voiceProvider = beforeTranscribeOutput.providerId;
+    let voiceModel = beforeTranscribeOutput.modelId;
     const languageOverride = beforeTranscribeOutput.language;
 
     // A plugin consumed/aborted the dictation in a server hook: return blank
@@ -238,6 +242,64 @@ const transcribeRoute = new Hono().post("/", async (c) => {
     // (it contributes system-prompt fragments), so we run it locally and
     // forward its output to the cloud in the same combined request.
     const pluginNeedsRawTranscript = plugins().has("afterTranscribe");
+
+    const attemptLocalVoiceFailover = async (
+      err: unknown,
+    ): Promise<boolean> => {
+      if (!shouldAttemptLocalFailover(err, voiceProvider)) return false;
+      const fallback = findReadyLocalVoiceFallback();
+      const fallbackProvider = fallback
+        ? getProvider(fallback.providerId)
+        : null;
+      if (!fallback || !fallbackProvider) return false;
+      try {
+        log.warn(
+          `STT failed (${formatError(err)}); failing over locally to ${fallback.providerId}/${fallback.modelId}`,
+        );
+        voiceProvider = fallback.providerId;
+        voiceModel = fallback.modelId;
+        const bias = beforeTranscribeOutput.bias
+          ? buildAsrVocabularyBias(
+              voiceProvider,
+              voiceModel,
+              beforeTranscribeOutput.bias,
+            )
+          : resolveAsrVocabularyBias(voiceProvider, voiceModel, false, {
+              appContext: rawAppContext,
+              includeSmartTerms: true,
+            });
+        const localResult = await fallbackProvider.transcribe({
+          audio: audioData,
+          model: voiceModel,
+          apiKey: "local",
+          ...((languageOverride ?? language)
+            ? { language: languageOverride ?? language }
+            : {}),
+          bias,
+          appContext,
+        });
+        rawText = sanitizeTranscriptText(localResult.text);
+        rawText = (
+          await plugins().run(
+            "afterTranscribe",
+            {
+              providerId: voiceProvider,
+              modelId: voiceModel,
+              appContext: parsedCtx,
+            },
+            { text: rawText },
+            api,
+          )
+        ).text;
+        transcribeDurationInSeconds = localResult.durationInSeconds;
+        return true;
+      } catch (fallbackErr) {
+        log.warn(
+          `Local failover failed (${fallback.providerId}/${fallback.modelId}): ${formatError(fallbackErr)}`,
+        );
+        return false;
+      }
+    };
 
     if (
       voiceProvider === FREESTYLE_CLOUD_PROVIDER_ID &&
@@ -418,37 +480,40 @@ const transcribeRoute = new Hono().post("/", async (c) => {
           )
         ).text;
       } catch (err) {
-        if (err instanceof FreestyleCloudAuthError) {
-          invalidateSession();
-          return c.json({ error: "cloud_auth_required" }, 401);
-        }
-        if (err instanceof FreestyleCloudUsageError) {
+        if (!(await attemptLocalVoiceFailover(err))) {
+          if (err instanceof FreestyleCloudAuthError) {
+            invalidateSession();
+            return c.json({ error: "cloud_auth_required" }, 401);
+          }
+          if (err instanceof FreestyleCloudUsageError) {
+            return c.json(
+              { error: "usage_exceeded", resetsAt: err.resetsAt },
+              429,
+            );
+          }
+          if (isIgnorableSttError(err)) {
+            log.debug(
+              `cloud STT skipped (short/empty audio): ${formatError(err)}`,
+            );
+            return suppressedResponse();
+          }
+          log.error(
+            `cloud transcribe failed (${voiceProvider}/${voiceModel}): ${formatError(err)}`,
+          );
+          if (!isTransientCloudError(err)) {
+            captureException(err, {
+              provider: voiceProvider,
+              model: voiceModel,
+            });
+          }
           return c.json(
-            { error: "usage_exceeded", resetsAt: err.resetsAt },
-            429,
+            {
+              error: "Transcription failed",
+              detail: err instanceof Error ? err.message : String(err),
+            },
+            500,
           );
         }
-        if (isIgnorableSttError(err)) {
-          log.debug(
-            `cloud STT skipped (short/empty audio): ${formatError(err)}`,
-          );
-          return suppressedResponse();
-        }
-        log.error(
-          `cloud transcribe failed (${voiceProvider}/${voiceModel}): ${formatError(err)}`,
-        );
-        // Transient network faults / upstream 5xx aren't app defects — surface
-        // them to the user but don't report them to error tracking.
-        if (!isTransientCloudError(err)) {
-          captureException(err, { provider: voiceProvider, model: voiceModel });
-        }
-        return c.json(
-          {
-            error: "Transcription failed",
-            detail: err instanceof Error ? err.message : String(err),
-          },
-          500,
-        );
       }
     } else {
       try {
@@ -497,39 +562,44 @@ const transcribeRoute = new Hono().post("/", async (c) => {
           `STT took ${Date.now() - t0}ms | rawText=${JSON.stringify(rawText).slice(0, 120)}`,
         );
       } catch (err) {
-        // Expired/invalid cloud session — ask the desktop app to re-authenticate.
-        if (err instanceof CloudAuthError) {
-          invalidateSession();
-          return c.json({ error: "cloud_auth_required" }, 401);
+        if (!(await attemptLocalVoiceFailover(err))) {
+          // Expired/invalid cloud session — ask the desktop app to re-authenticate.
+          if (err instanceof CloudAuthError) {
+            invalidateSession();
+            return c.json({ error: "cloud_auth_required" }, 401);
+          }
+          if (isIgnorableSttError(err)) {
+            log.debug(`STT skipped (short/empty audio): ${formatError(err)}`);
+            return suppressedResponse();
+          }
+          log.error(
+            `transcribe failed (${voiceProvider}/${voiceModel}): ${formatError(err)}`,
+          );
+          if (!isTransientCloudError(err)) {
+            captureException(err, {
+              provider: voiceProvider,
+              model: voiceModel,
+            });
+          }
+          void plugins().emit({
+            type: FreestyleEventType.PipelineError,
+            stage: PipelineStage.Transcribe,
+            message: err instanceof Error ? err.message : String(err),
+          });
+          capture("transcription failed", {
+            provider: voiceProvider,
+            provider_category: routeVoiceProviderCategory(voiceProvider),
+            model: voiceModel,
+            error: err instanceof Error ? err.message : String(err),
+          });
+          return c.json(
+            {
+              error: "Transcription failed",
+              detail: err instanceof Error ? err.message : String(err),
+            },
+            500,
+          );
         }
-        if (isIgnorableSttError(err)) {
-          log.debug(`STT skipped (short/empty audio): ${formatError(err)}`);
-          return suppressedResponse();
-        }
-        log.error(
-          `transcribe failed (${voiceProvider}/${voiceModel}): ${formatError(err)}`,
-        );
-        if (!isTransientCloudError(err)) {
-          captureException(err, { provider: voiceProvider, model: voiceModel });
-        }
-        void plugins().emit({
-          type: FreestyleEventType.PipelineError,
-          stage: PipelineStage.Transcribe,
-          message: err instanceof Error ? err.message : String(err),
-        });
-        capture("transcription failed", {
-          provider: voiceProvider,
-          provider_category: routeVoiceProviderCategory(voiceProvider),
-          model: voiceModel,
-          error: err instanceof Error ? err.message : String(err),
-        });
-        return c.json(
-          {
-            error: "Transcription failed",
-            detail: err instanceof Error ? err.message : String(err),
-          },
-          500,
-        );
       }
     }
 
