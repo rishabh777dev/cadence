@@ -14,10 +14,10 @@ import {
   useEffect,
   useState,
 } from "react";
-
 import { clearKeyboardSession } from "@/lib/keyboard-bridge";
 import { getPref, setPref } from "@/lib/storage";
 import { supabase } from "@/lib/supabase";
+import { clearOverlaySession } from "../../modules/cadence-overlay";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -322,7 +322,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = useCallback(async () => {
     setIsGuest(false);
     void setPref("guest_mode", "false");
-    await supabase.auth.signOut();
+    clearOverlaySession();
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
     clearKeyboardSession();
   }, []);
 

@@ -3,13 +3,14 @@
 import { Download, Menu, X } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useState } from "react";
+import { useDownload } from "@/lib/useDownload";
 import { useLatestRelease } from "@/lib/useLatestRelease";
 import { GithubIcon } from "./GithubIcon";
 
 export function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [osName, setOsName] = useState<"mac" | "windows" | "linux">("mac");
+  const { url: directDownloadUrl, label } = useDownload();
 
   useEffect(() => {
     let lastScrolled = false;
@@ -22,19 +23,10 @@ export function Navbar() {
     };
     window.addEventListener("scroll", handleScroll, { passive: true });
 
-    // Detect OS
-    if (typeof window !== "undefined") {
-      const userAgent = window.navigator.userAgent.toLowerCase();
-      if (userAgent.includes("win")) setOsName("windows");
-      else if (userAgent.includes("linux")) setOsName("linux");
-      else setOsName("mac");
-    }
-
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
   const latestRelease = useLatestRelease();
-  const directDownloadUrl = `/api/download?platform=${osName}`;
 
   const handleMobileNav = (hash: string) => {
     setMobileMenuOpen(false);
@@ -135,14 +127,7 @@ export function Navbar() {
               className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-xl bg-[#C15F3D] hover:bg-[#AA4E2F] text-white shadow-xs transition-all hover:scale-[1.02] active:scale-[0.98]"
             >
               <Download className="w-4 h-4" />
-              <span>
-                Download for{" "}
-                {osName === "mac"
-                  ? "macOS"
-                  : osName === "windows"
-                    ? "Windows"
-                    : "Linux"}
-              </span>
+              <span>{label}</span>
             </a>
           </div>
 
@@ -151,10 +136,10 @@ export function Navbar() {
             <a
               href={directDownloadUrl}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#C15F3D] text-white shadow-xs"
-              title="Download Cadence"
+              title={label}
             >
               <Download className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline">Download</span>
+              <span className="hidden xs:inline">{label}</span>
             </a>
             <button
               type="button"
@@ -219,13 +204,7 @@ export function Navbar() {
               onClick={() => handleMobileNav("#download")}
               className="px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 font-semibold text-[#C15F3D] text-left"
             >
-              Download App (
-              {osName === "mac"
-                ? "macOS"
-                : osName === "windows"
-                  ? "Windows"
-                  : "Linux"}
-              )
+              {label}
             </button>
             <button
               type="button"

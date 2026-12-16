@@ -1,6 +1,6 @@
 {
   "name": "cadence",
-  "version": "0.7.8",
+  "version": "0.7.9",
   "description": "Local-first AI voice dictation & text transformation for macOS, Windows, Linux, and Android.",
   "private": true,
   "repository": {

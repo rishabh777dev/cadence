@@ -2,76 +2,19 @@
 
 import { Download, Lock, Play, Sparkles, Zap } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useDownload } from "@/lib/useDownload";
 import { useLatestRelease } from "@/lib/useLatestRelease";
 import { CadenceStudioMockup } from "./CadenceStudioMockup";
 
-interface DownloadOption {
-  platform: string;
-  arch: string;
-  filename: string;
-  url: string;
-  icon: "apple" | "windows" | "linux";
-}
-
 export function Hero() {
-  const [osName, setOsName] = useState<"mac" | "windows" | "linux">("mac");
   const release = useLatestRelease();
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const ua = window.navigator.userAgent.toLowerCase();
-      if (ua.includes("win")) setOsName("windows");
-      else if (ua.includes("linux")) setOsName("linux");
-      else setOsName("mac");
-    }
-  }, []);
-
-  const downloadOptions: Record<string, DownloadOption[]> = {
-    mac: [
-      {
-        platform: "macOS",
-        arch: "Apple Silicon & Intel (.dmg)",
-        filename: `Cadence-${release.version}.dmg`,
-        url: "/api/download?platform=mac&format=dmg",
-        icon: "apple",
-      },
-      {
-        platform: "macOS",
-        arch: "ARM64 (.zip)",
-        filename: `Cadence-${release.version}-arm64.zip`,
-        url: "/api/download?platform=mac&format=zip",
-        icon: "apple",
-      },
-    ],
-    windows: [
-      {
-        platform: "Windows",
-        arch: "x64 (.exe Installer)",
-        filename: `Cadence-${release.version}-setup.exe`,
-        url: "/api/download?platform=windows",
-        icon: "windows",
-      },
-    ],
-    linux: [
-      {
-        platform: "Linux",
-        arch: ".AppImage (x64)",
-        filename: `Cadence-${release.version}.AppImage`,
-        url: "/api/download?platform=linux&format=appimage",
-        icon: "linux",
-      },
-      {
-        platform: "Linux",
-        arch: ".deb (Debian/Ubuntu)",
-        filename: `Cadence-${release.version}.deb`,
-        url: "/api/download?platform=linux&format=deb",
-        icon: "linux",
-      },
-    ],
-  };
-
-  const primaryDownload = downloadOptions[osName][0];
+  const { platform, url, label } = useDownload();
+  const tag =
+    platform === "android"
+      ? release.downloads?.androidApk?.tag
+      : platform === "ios" || platform === "unknown"
+        ? undefined
+        : release.tag;
 
   const handleDownloadClick = async () => {
     try {
@@ -176,15 +119,17 @@ export function Hero() {
           className="mt-8 sm:mt-10 flex flex-col sm:flex-row items-center justify-center gap-3.5 sm:gap-4 relative z-20 w-full max-w-md sm:max-w-none mx-auto"
         >
           <a
-            href={primaryDownload.url}
-            onClick={handleDownloadClick}
+            href={url}
+            onClick={url === "#download" ? undefined : handleDownloadClick}
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 sm:gap-3 px-5 sm:px-8 py-3.5 sm:py-4 text-sm sm:text-base font-semibold rounded-full bg-[#C15F3D] hover:bg-[#AA4E2F] text-white shadow-lg hover:shadow-xl hover:shadow-[#C15F3D]/20 transition-all hover:scale-[1.03] active:scale-[0.97] group"
           >
             <Download className="w-5 h-5 shrink-0 group-hover:translate-y-0.5 transition-transform" />
-            <span>Download for {primaryDownload.platform}</span>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-white/20 font-mono text-white">
-              {release.tag}
-            </span>
+            <span>{label}</span>
+            {tag && (
+              <span className="text-xs px-2 py-0.5 rounded-full bg-white/20 font-mono text-white">
+                {tag}
+              </span>
+            )}
           </a>
 
           <a

@@ -11,23 +11,31 @@ import {
   Terminal,
 } from "lucide-react";
 import { useState } from "react";
+import { testFlight, useDownload } from "@/lib/useDownload";
 import { useLatestRelease } from "@/lib/useLatestRelease";
 
 interface DownloadItem {
   name: string;
   badge: string;
-  version: string;
   size: string;
   description: string;
   filename: string;
   url: string;
-  checksum: string;
+  checksum?: string;
 }
 
 export function DownloadSection() {
-  const [activeTab, setActiveTab] = useState<
+  const [selectedTab, setActiveTab] = useState<
     "mac" | "windows" | "linux" | "mobile"
-  >("mac");
+  >();
+  const { platform } = useDownload();
+  const activeTab =
+    selectedTab ??
+    (platform === "ios" || platform === "android"
+      ? "mobile"
+      : platform === "unknown"
+        ? "mac"
+        : platform);
   const [copiedChecksum, setCopiedChecksum] = useState<string | null>(null);
 
   const copyChecksum = (hash: string) => {
@@ -46,117 +54,110 @@ export function DownloadSection() {
       {
         name: "macOS Apple Silicon & Intel",
         badge: "Recommended (.dmg)",
-        version: release.tag,
         size: release.downloads?.macDmg?.size || "179.0 MB",
         description:
           "Universal DMG installer with embedded Whisper.cpp and Apple MLX acceleration.",
-        filename: `Cadence-${release.version}.dmg`,
-        url: "/api/download?platform=mac&format=dmg",
-        checksum:
-          "d3cbf988950c22e6b0004206742c4f072b7272ab1964f1f2b2c72713dd650c7c",
+        filename:
+          release.downloads?.macDmg?.filename ??
+          `Cadence-${release.version}.dmg`,
+        url:
+          release.downloads?.macDmg?.url ??
+          "/api/download?platform=mac&format=dmg",
+        checksum: release.downloads?.macDmg?.checksum,
       },
       {
         name: "macOS Standalone Archive",
         badge: "ARM64 (.zip)",
-        version: release.tag,
         size: release.downloads?.macZip?.size || "171.7 MB",
         description:
           "Portable standalone zip for Apple Silicon (M1/M2/M3/M4) without installer.",
         filename:
           release.downloads?.macZip?.filename ||
           `Cadence-${release.version}-arm64.zip`,
-        url: "/api/download?platform=mac&format=zip",
-        checksum:
-          "077a6020ddc6816536746253e2d4c382467b14aa66ccc97363d939716256c94f",
+        url:
+          release.downloads?.macZip?.url ??
+          "/api/download?platform=mac&format=zip",
+        checksum: release.downloads?.macZip?.checksum,
       },
     ],
     windows: [
       {
         name: "Windows 64-bit Installer",
         badge: "Recommended (.exe)",
-        version: release.tag,
         size: release.downloads?.windows?.size || "143.9 MB",
         description:
           "Official NSIS installer with automatic background tray service and instant hotkeys.",
         filename:
           release.downloads?.windows?.filename ||
           `Cadence-${release.version}-setup.exe`,
-        url: "/api/download?platform=windows",
-        checksum:
-          "afca1d3fd5d208786619869bd91a74a72100ffde60758f18fdccdeb7a96c0ab1",
+        url:
+          release.downloads?.windows?.url ?? "/api/download?platform=windows",
+        checksum: release.downloads?.windows?.checksum,
       },
       {
         name: "Source & Offline Bundle",
         badge: "Full Bundle (.zip)",
-        version: release.tag,
         size: "38.5 MB",
         description:
           "Full release source archive for custom builds, self-hosting, and inspection.",
         filename: `cadence-${release.tag}.zip`,
         url: `https://github.com/rishabh777dev/cadence/archive/refs/tags/${release.tag}.zip`,
-        checksum:
-          "8b0b190b646732b97cc51b2875e77aab86fa86e29732e33ac14dc111129e7b5d",
       },
     ],
     linux: [
       {
         name: "Linux AppImage",
         badge: "Universal x64",
-        version: release.tag,
         size: release.downloads?.linuxAppImage?.size || "187.3 MB",
         description:
           "Self-contained executable for Ubuntu, Fedora, Arch, and all major distributions.",
         filename:
           release.downloads?.linuxAppImage?.filename ||
           `Cadence-${release.version}.AppImage`,
-        url: "/api/download?platform=linux&format=appimage",
-        checksum:
-          "317f7c489f96b9213d0dc489486e76a4db74c6d7f3a214d17286de94c0b94d25",
+        url:
+          release.downloads?.linuxAppImage?.url ??
+          "/api/download?platform=linux&format=appimage",
+        checksum: release.downloads?.linuxAppImage?.checksum,
       },
       {
         name: "Debian / Ubuntu Package",
         badge: ".deb",
-        version: release.tag,
         size: release.downloads?.linuxDeb?.size || "133.1 MB",
         description:
           "Native deb package with desktop shortcut, tray integration, and system services.",
         filename:
           release.downloads?.linuxDeb?.filename ||
           `Cadence-${release.version}.deb`,
-        url: "/api/download?platform=linux&format=deb",
-        checksum:
-          "15e305c5673a2b6b4796cbe480eb09b25b4b641b4bc3dc8bcb59b718cb12d6c2",
+        url:
+          release.downloads?.linuxDeb?.url ??
+          "/api/download?platform=linux&format=deb",
+        checksum: release.downloads?.linuxDeb?.checksum,
       },
     ],
     mobile: [
       {
-        name: "Cadence Mobile for iOS",
-        badge: "TestFlight Beta",
-        version: release.tag,
-        size: "42.0 MB",
-        description:
-          "On-the-go dictation companion that syncs dictionary and presets with your desktop.",
-        filename: "Apple TestFlight Beta",
-        url: "https://github.com/rishabh777dev/cadence#mobile-companions",
-        checksum: "testflight-invite-cadence",
+        name: "Cadence for iPhone and iPad",
+        badge: testFlight ? "TestFlight Beta" : "Coming soon",
+        size: "",
+        description: testFlight
+          ? "Install the beta with Apple TestFlight."
+          : "There is no public iOS beta invitation yet.",
+        filename: "TestFlight Beta",
+        url: testFlight ?? "",
       },
       {
         name: "Cadence Mobile for Android",
         badge: "Direct APK (.apk)",
-        version: release.downloads?.androidApk?.filename.match(
-          /Cadence-(\d+\.\d+\.\d+)/i,
-        )?.[1]
-          ? `v${release.downloads.androidApk.filename.match(/Cadence-(\d+\.\d+\.\d+)/i)?.[1]}`
-          : release.tag,
-        size: release.downloads?.androidApk?.size || "110.6 MB",
+        size: release.downloads?.androidApk?.size || "",
         description:
-          "Native Android companion keyboard and audio transcriber with Whisper on-device.",
+          "Dictate with Groq, OpenAI or Deepgram. Audio is sent to your chosen provider. If upgrading from 0.7.6 or 0.7.7, save your data before uninstalling the old app.",
         filename:
           release.downloads?.androidApk?.filename ||
           `Cadence-${release.version}.apk`,
-        url: "/api/download?platform=android",
-        checksum:
-          "f1c2e5266f32d769a318dea2d8359be410df1ee4dd08ec0f330e2be11444709d",
+        url:
+          release.downloads?.androidApk?.url ??
+          "/api/download?platform=android",
+        checksum: release.downloads?.androidApk?.checksum,
       },
     ],
   };
@@ -242,9 +243,9 @@ export function DownloadSection() {
 
         {/* Download Cards Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
-          {downloads[activeTab].map((item, index) => (
+          {downloads[activeTab].map((item) => (
             <div
-              key={index}
+              key={item.name}
               className="p-5 sm:p-8 rounded-3xl bg-[#FAF7F2] dark:bg-[#1A1916] border border-[#E2DBD0] dark:border-[#2B2823] shadow-md hover:border-[#C15F3D]/50 transition-all flex flex-col justify-between group"
             >
               <div>
@@ -266,40 +267,46 @@ export function DownloadSection() {
               </div>
 
               <div className="space-y-3">
-                <a
-                  href={item.url}
-                  className="w-full inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3.5 rounded-xl bg-[#C15F3D] hover:bg-[#AA4E2F] text-white font-medium text-sm shadow-xs transition-all hover:scale-[1.01] active:scale-[0.99] text-center"
-                >
-                  <Download className="w-4 h-4 shrink-0" />
-                  <span className="truncate">Download {item.filename}</span>
-                </a>
+                {item.url && (
+                  <a
+                    href={item.url}
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3.5 rounded-xl bg-[#C15F3D] hover:bg-[#AA4E2F] text-white font-medium text-sm shadow-xs transition-all hover:scale-[1.01] active:scale-[0.99] text-center"
+                  >
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span className="truncate">Download {item.filename}</span>
+                  </a>
+                )}
 
                 {/* Checksum & verification */}
-                <div className="flex items-center justify-between text-[11px] font-mono text-[#787368] dark:text-[#A19B8E] pt-2">
-                  <span
-                    className="truncate max-w-[170px] xs:max-w-[220px]"
-                    title={item.checksum}
-                  >
-                    SHA: {item.checksum.slice(0, 16)}...
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => copyChecksum(item.checksum)}
-                    className="flex items-center gap-1 hover:text-[#1A1815] dark:hover:text-[#EDE9DF] transition-colors shrink-0"
-                  >
-                    {copiedChecksum === item.checksum ? (
-                      <>
-                        <Check className="w-3 h-3 text-emerald-500" />
-                        <span className="text-emerald-500">Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3 h-3" />
-                        <span>Copy SHA</span>
-                      </>
-                    )}
-                  </button>
-                </div>
+                {item.checksum && (
+                  <div className="flex items-center justify-between text-[11px] font-mono text-[#787368] dark:text-[#A19B8E] pt-2">
+                    <span
+                      className="truncate max-w-[170px] xs:max-w-[220px]"
+                      title={item.checksum}
+                    >
+                      SHA: {item.checksum.slice(0, 16)}...
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        item.checksum && copyChecksum(item.checksum)
+                      }
+                      className="flex items-center gap-1 hover:text-[#1A1815] dark:hover:text-[#EDE9DF] transition-colors shrink-0"
+                    >
+                      {copiedChecksum === item.checksum ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-500" />
+                          <span className="text-emerald-500">Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>Copy SHA</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           ))}

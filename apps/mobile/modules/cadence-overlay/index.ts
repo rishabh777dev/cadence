@@ -39,6 +39,7 @@ interface NativeOverlayModule {
   syncConfig(configJson: string): boolean;
   startOverlay(): boolean;
   stopOverlay(): boolean;
+  clearSession(): boolean;
   drainPendingHistory(): string;
 }
 
@@ -92,4 +93,8 @@ export function drainPendingOverlayHistory(): PendingOverlayHistoryItem[] {
   } catch {
     return [];
   }
+}
+
+export function clearOverlaySession(): void {
+  getNative()?.clearSession();
 }

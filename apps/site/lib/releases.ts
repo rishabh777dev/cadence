@@ -7,6 +7,7 @@ export interface ReleaseAsset {
   name: string;
   browser_download_url: string;
   size: number;
+  digest?: string;
   content_type?: string;
 }
 
@@ -62,7 +63,7 @@ export function getFilenameForTarget(
 
 function findMatchingAsset(
   assets: ReleaseAsset[] | undefined,
-  platform: "windows" | "mac" | "linux" | "android",
+  platform: "windows" | "mac" | "linux",
   format?: string,
   arch?: string,
 ): ReleaseAsset | undefined {
@@ -85,9 +86,6 @@ function findMatchingAsset(
       }
       return lower.endsWith(".appimage");
     }
-    if (platform === "android") {
-      return lower.endsWith(".apk");
-    }
     return false;
   });
 }
@@ -99,8 +97,10 @@ function mapGitHubAssets(rawAssets: unknown): ReleaseAsset[] {
       name: string;
       browser_download_url: string;
       size?: number;
+      digest?: string;
       content_type?: string;
     }) => ({
+      digest: a.digest,
       name: a.name,
       browser_download_url: a.browser_download_url,
       size: a.size || 0,
@@ -109,18 +109,58 @@ function mapGitHubAssets(rawAssets: unknown): ReleaseAsset[] {
   );
 }
 
+function sha256(asset: ReleaseAsset) {
+  return asset.digest?.match(/^sha256:([0-9a-f]{64})$/i)?.[1];
+}
+
 export function resolveDownloadUrl(
   release: ReleaseInfo,
   platform: "windows" | "mac" | "linux" | "android",
   format?: string,
   arch?: string,
-): { url: string; filename: string; size?: string; tag?: string } {
+): {
+  url: string;
+  filename: string;
+  size?: string;
+  tag?: string;
+  checksum?: string;
+} {
   const filename = getFilenameForTarget(
     release.version,
     platform,
     format,
     arch,
   );
+
+  // Older APKs were debug-signed and cannot update a production install.
+  if (platform === "android") {
+    for (const candidate of [release, ...(release.fallbackReleases ?? [])]) {
+      if (!/^\d+\.\d+\.\d+$/.test(candidate.version)) continue;
+      const [major, minor, patch] = candidate.version.split(".").map(Number);
+      if (!major && (minor < 7 || (minor === 7 && patch < 8))) continue;
+      const name = getFilenameForTarget(candidate.version, "android");
+      const apk = candidate.assets.find(
+        (asset) => asset.name === name && asset.size > 0,
+      );
+      if (apk)
+        return {
+          url: apk.browser_download_url,
+          filename: name,
+          tag: candidate.tag,
+          size: formatFileSize(apk.size),
+          checksum: sha256(apk),
+        };
+    }
+    // Known published asset even when GitHub returns stale or incomplete metadata.
+    return {
+      url: "https://github.com/rishabh777dev/cadence/releases/download/v0.7.8/Cadence-0.7.8.apk",
+      tag: "v0.7.8",
+      filename: "Cadence-0.7.8.apk",
+      size: formatFileSize(109085851),
+      checksum:
+        "313fd84f941bb2cab052617dd40589d2be02d9231e705b727e3ee32e2129924a",
+    };
+  }
 
   // Check primary release assets first
   const primaryAsset = findMatchingAsset(
@@ -134,6 +174,7 @@ export function resolveDownloadUrl(
       url: primaryAsset.browser_download_url,
       filename: primaryAsset.name,
       size: formatFileSize(primaryAsset.size),
+      checksum: sha256(primaryAsset),
       tag: release.tag,
     };
   }
@@ -153,6 +194,7 @@ export function resolveDownloadUrl(
           url: fallbackAsset.browser_download_url,
           filename: fallbackAsset.name,
           size: formatFileSize(fallbackAsset.size),
+          checksum: sha256(fallbackAsset),
           tag: fallback.tag,
         };
       }

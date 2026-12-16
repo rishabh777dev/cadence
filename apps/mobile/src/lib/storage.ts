@@ -31,3 +31,10 @@ export async function getJsonPref<T>(key: string, fallback: T): Promise<T> {
 export async function setJsonPref<T>(key: string, value: T): Promise<void> {
   await setPref(key, JSON.stringify(value));
 }
+
+export async function removePref(key: string): Promise<void> {
+  await AsyncStorage.multiRemove([
+    `cadence_pref_${key}`,
+    `freestyle_pref_${key}`,
+  ]);
+}

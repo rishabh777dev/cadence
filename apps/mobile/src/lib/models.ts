@@ -11,8 +11,7 @@
  *   - Deepgram (Nova-3 STT)
  *   - Custom OpenAI-compatible / Local LLMs (Ollama, LM Studio, vLLM)
  *
- * Persists keys locally via SecureStore / AsyncStorage, checks .env variables,
- * syncs with Supabase if authenticated, and provides live model discovery.
+ * Stores credentials locally in SecureStore per account.
  */
 
 import * as SecureStore from "expo-secure-store";
@@ -27,6 +26,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useAuth } from "@/hooks/use-auth";
 import {
   type DiscoveredModel,
   discoverProviderModels,
@@ -34,7 +34,7 @@ import {
   getCachedModels,
   type ProviderId,
 } from "./model-discovery";
-import { getPref, setPref } from "./storage";
+import { getPref, removePref, setPref } from "./storage";
 import { supabase } from "./supabase";
 
 export type { DiscoveredModel, ProviderId };
@@ -180,178 +180,57 @@ const DEFAULT_VOICE_MODEL: Record<TranscriptionProvider, string> = {
   deepgram: "nova-3",
 };
 
-/**
- * Retrieve the active API key for any supported provider.
- */
-export async function getSecureApiKey(
-  provider: ProviderId | string,
-): Promise<string | null> {
-  const normProvider = provider.toLowerCase() as ProviderId;
-  const keyName = SECURE_KEY_MAP[normProvider] || `cadence_key_${normProvider}`;
-
-  // 1. SecureStore
-  try {
-    const val = await SecureStore.getItemAsync(keyName);
-    if (val?.trim()) return val.trim();
-  } catch {
-    // fallback
-  }
-
-  // 2. Local storage preference fallback (checking canonical & legacy key)
-  const localVal =
-    (await getPref(`key_${normProvider}`)) ?? (await getPref(keyName));
-  if (localVal?.trim()) return localVal.trim();
-
-  // 3. Environment variables
-  switch (normProvider) {
-    case "groq": {
-      const k =
-        process.env.EXPO_PUBLIC_GROQ_API_KEY ||
-        process.env.GROQ_API_KEY ||
-        process.env.EXPO_PUBLIC_GROK_API_KEY ||
-        process.env.GROK_API_KEY;
-      if (k?.trim()) return k.trim();
-      break;
-    }
-    case "openai": {
-      const k =
-        process.env.EXPO_PUBLIC_OPENAI_API_KEY || process.env.OPENAI_API_KEY;
-      if (k?.trim()) return k.trim();
-      break;
-    }
-    case "anthropic": {
-      const k =
-        process.env.EXPO_PUBLIC_ANTHROPIC_API_KEY ||
-        process.env.ANTHROPIC_API_KEY;
-      if (k?.trim()) return k.trim();
-      break;
-    }
-    case "google": {
-      const k =
-        process.env.EXPO_PUBLIC_GOOGLE_API_KEY ||
-        process.env.GOOGLE_API_KEY ||
-        process.env.GEMINI_API_KEY;
-      if (k?.trim()) return k.trim();
-      break;
-    }
-    case "mistral": {
-      const k =
-        process.env.EXPO_PUBLIC_MISTRAL_API_KEY || process.env.MISTRAL_API_KEY;
-      if (k?.trim()) return k.trim();
-      break;
-    }
-    case "openrouter": {
-      const k =
-        process.env.EXPO_PUBLIC_OPENROUTER_API_KEY ||
-        process.env.OPENROUTER_API_KEY;
-      if (k?.trim()) return k.trim();
-      break;
-    }
-    case "deepgram": {
-      const k =
-        process.env.EXPO_PUBLIC_DEEPGRAM_API_KEY ||
-        process.env.DEEPGRAM_API_KEY;
-      if (k?.trim()) return k.trim();
-      break;
-    }
-    case "custom": {
-      const k =
-        process.env.EXPO_PUBLIC_CUSTOM_LLM_KEY || process.env.CUSTOM_LLM_KEY;
-      if (k?.trim()) return k.trim();
-      break;
-    }
-  }
-
-  // 4. Supabase sync if signed in
-  try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (user) {
-      const { data } = await supabase
-        .from("cadence_api_keys")
-        .select("api_key")
-        .eq("user_id", user.id)
-        .eq("provider", normProvider)
-        .single();
-      if (data?.api_key?.trim()) {
-        await SecureStore.setItemAsync(keyName, data.api_key.trim()).catch(
-          () => {},
-        );
-        return data.api_key.trim();
-      }
-    }
-  } catch {
-    // offline
-  }
-
-  return null;
+// Legacy device-wide keys have no verifiable owner. Never assign one to
+// whichever account happens to sign in first after updating the app.
+async function keyLocation(provider: string) {
+  const id = provider.toLowerCase() as ProviderId;
+  if (!Object.hasOwn(SECURE_KEY_MAP, id)) throw new Error("Invalid provider");
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  const userId = data.session?.user.id;
+  const legacy = SECURE_KEY_MAP[id];
+  return { id, legacy, userId, name: `${legacy}.${userId ?? "guest"}` };
 }
 
-/**
- * Save an API key securely for a provider.
- */
+async function clearLegacyPreferences(id: ProviderId) {
+  await Promise.all([removePref(`key_${id}`), removePref(SECURE_KEY_MAP[id])]);
+}
+
+export async function getSecureApiKey(
+  provider: string,
+): Promise<string | null> {
+  try {
+    const { name } = await keyLocation(provider);
+    return (await SecureStore.getItemAsync(name))?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function setSecureApiKey(
-  provider: ProviderId | string,
+  provider: string,
   key: string,
 ): Promise<void> {
-  const normProvider = provider.toLowerCase() as ProviderId;
-  const keyName = SECURE_KEY_MAP[normProvider] || `cadence_key_${normProvider}`;
-
-  try {
-    await SecureStore.setItemAsync(keyName, key.trim());
-  } catch {
-    await setPref(keyName, key.trim());
-  }
-
-  // Sync with Supabase
-  try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (user) {
-      await supabase.from("cadence_api_keys").upsert(
-        {
-          user_id: user.id,
-          provider: normProvider,
-          api_key: key.trim(),
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "user_id,provider" },
-      );
-    }
-  } catch {
-    // non-blocking
-  }
+  const { name, id } = await keyLocation(provider);
+  await SecureStore.setItemAsync(name, key.trim());
+  await clearLegacyPreferences(id);
 }
 
-/**
- * Remove an API key for a provider.
- */
-export async function removeSecureApiKey(
-  provider: ProviderId | string,
-): Promise<void> {
-  const normProvider = provider.toLowerCase() as ProviderId;
-  const keyName = SECURE_KEY_MAP[normProvider] || `cadence_key_${normProvider}`;
-
-  try {
-    await SecureStore.deleteItemAsync(keyName);
-  } catch {
-    await setPref(keyName, "");
-  }
-
-  try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (user) {
-      await supabase
-        .from("cadence_api_keys")
-        .delete()
-        .match({ user_id: user.id, provider: normProvider });
-    }
-  } catch {
-    // non-blocking
+export async function removeSecureApiKey(provider: string): Promise<void> {
+  const { name, legacy, id, userId } = await keyLocation(provider);
+  await Promise.all([
+    SecureStore.deleteItemAsync(name),
+    SecureStore.deleteItemAsync(legacy),
+    clearLegacyPreferences(id),
+  ]);
+  // Older releases may have uploaded this key. Never read it back.
+  if (userId) {
+    const { error } = await supabase
+      .from("cadence_api_keys")
+      .delete()
+      .match({ user_id: userId, provider: id });
+    if (error)
+      throw new Error("Could not confirm deletion of the legacy cloud key.");
   }
 }
 
@@ -439,9 +318,14 @@ export function ModelConfigProvider({ children }: { children: ReactNode }) {
     custom: false,
   });
 
-  const [ready, setReady] = useState(false);
+  const { user, loading } = useAuth();
+  const account = user?.id ?? "guest";
+  const [loadedAccount, setLoadedAccount] = useState<string | null>(null);
+  const ready = !loading && loadedAccount === account;
+  const refreshId = useRef(0);
 
   const refresh = useCallback(async () => {
+    const request = ++refreshId.current;
     const [p, vm, cp, cm, melp, melm, mevp, s] = await Promise.all([
       getModelPref(PROVIDER_KEY),
       getModelPref(VOICE_MODEL_KEY),
@@ -512,14 +396,24 @@ export function ModelConfigProvider({ children }: { children: ReactNode }) {
       }),
     );
 
+    if (request !== refreshId.current) return;
     setConfiguredKeys(nextConfigured);
     setDiscoveredModels(nextDiscovered);
-    setReady(true);
-  }, []);
+    setLoadedAccount(account);
+  }, [account]);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (!loading) void refresh();
+    return () => {
+      refreshId.current++;
+    };
+  }, [refresh, loading]);
+
+  useEffect(() => {
+    void Promise.all(
+      ALL_PROVIDERS.map(({ id }) => clearLegacyPreferences(id)),
+    ).catch(() => console.warn("Unable to clear legacy provider preferences"));
+  }, []);
 
   const setProvider = useCallback(async (next: TranscriptionProvider) => {
     setProviderState(next);
@@ -596,8 +490,11 @@ export function ModelConfigProvider({ children }: { children: ReactNode }) {
 
   const deleteApiKey = useCallback(
     async (targetProvider: ProviderId) => {
-      await removeSecureApiKey(targetProvider);
-      await refresh();
+      try {
+        await removeSecureApiKey(targetProvider);
+      } finally {
+        await refresh();
+      }
     },
     [refresh],
   );

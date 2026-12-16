@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import {
   AppState,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -21,7 +22,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-
 import {
   Card,
   OptionCard,
@@ -31,6 +31,7 @@ import {
 import { ThemedText } from "@/components/themed-text";
 import { Fonts, Radius, Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
+import { checkMicPermission, requestMicPermission } from "@/lib/audio/recorder";
 import {
   hasOverlayPermission,
   isAccessibilityEnabled,
@@ -52,6 +53,7 @@ export default function FloatingBubbleSettingsScreen() {
   const [sandboxText, setSandboxText] = useState("");
   const [pasted, setPasted] = useState(false);
 
+  const [micGranted, setMicGranted] = useState(false);
   const [overlayGranted, setOverlayGranted] = useState(false);
   const [accessibilityGranted, setAccessibilityGranted] = useState(false);
 
@@ -61,9 +63,16 @@ export default function FloatingBubbleSettingsScreen() {
     const acc = isAccessibilityEnabled();
     setOverlayGranted(ov);
     setAccessibilityGranted(acc);
-    if (ov && settings.floatingBubbleEnabled) {
-      startOverlayService();
-    }
+    void checkMicPermission().then((status) => {
+      setMicGranted(status === "granted");
+      if (
+        ov &&
+        settings.floatingBubbleEnabled &&
+        status === "granted" &&
+        AppState.currentState === "active"
+      )
+        startOverlayService();
+    });
   }, [settings.floatingBubbleEnabled]);
 
   useEffect(() => {
@@ -166,10 +175,26 @@ export default function FloatingBubbleSettingsScreen() {
             title="System-Wide Setup (Android Apps)"
           />
           <ThemedText themeColor="mutedForeground" style={styles.sandboxHint}>
-            Grant these two Android permissions once so Cadence can appear over
-            WhatsApp, Gmail, or Chrome whenever a text box or keyboard opens and
-            auto-insert your text.
+            Allow microphone access and display over other apps. Enable
+            accessibility for automatic insertion. Without it, use the
+            always-visible bubble and paste from the clipboard.
           </ThemedText>
+          <Pressable
+            style={styles.permRow}
+            disabled={micGranted}
+            onPress={async () => {
+              if ((await requestMicPermission()) !== "granted") {
+                await Linking.openSettings();
+                return;
+              }
+              refreshSystemPermissions();
+            }}
+          >
+            <ThemedText style={styles.permTitle}>1. Microphone</ThemedText>
+            <ThemedText style={styles.permAction}>
+              {micGranted ? "Granted ✓" : "Enable →"}
+            </ThemedText>
+          </Pressable>
 
           <Pressable
             onPress={() => requestOverlayPermission()}
@@ -185,7 +210,7 @@ export default function FloatingBubbleSettingsScreen() {
           >
             <View style={styles.permInfo}>
               <ThemedText style={styles.permTitle}>
-                1. Display Over Other Apps
+                2. Display Over Other Apps
               </ThemedText>
               <ThemedText themeColor="mutedForeground" style={styles.permDesc}>
                 {overlayGranted
@@ -219,7 +244,7 @@ export default function FloatingBubbleSettingsScreen() {
           >
             <View style={styles.permInfo}>
               <ThemedText style={styles.permTitle}>
-                2. Detect Keyboards & Auto-Insert
+                3. Detect Keyboards & Auto-Insert
               </ThemedText>
               <ThemedText themeColor="mutedForeground" style={styles.permDesc}>
                 {accessibilityGranted

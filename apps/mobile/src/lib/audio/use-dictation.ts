@@ -76,6 +76,7 @@ export function useDictation({
   const { dictionary, vocabulary } = useEntries();
   const { addHistory } = useHistory();
   const {
+    ready,
     provider: modelProvider,
     voiceModel,
     cleanupProvider,
@@ -92,7 +93,12 @@ export function useDictation({
   const startingRef = useRef(false);
   const cancelledRef = useRef(false);
   const pressInAt = useRef(0);
-  const isPressingRef = useRef(false);
+  useEffect(
+    () => () => {
+      cancelledRef.current = true;
+    },
+    [],
+  );
 
   const onFinalRef = useRef(onFinal);
   useEffect(() => {
@@ -106,8 +112,6 @@ export function useDictation({
   useEffect(() => {
     addHistoryRef.current = addHistory;
   });
-
-  const finishRecordingRef = useRef<() => Promise<void>>(async () => {});
 
   const recorder = useRecorder({
     onFrame: () => {},
@@ -123,8 +127,10 @@ export function useDictation({
 
     try {
       let permission = await checkMicPermission();
+      if (cancelledRef.current) return false;
       if (permission !== "granted") {
         permission = await requestMicPermission();
+        if (cancelledRef.current) return false;
         if (permission !== "granted") {
           Alert.alert(
             "Microphone access needed",
@@ -148,6 +154,7 @@ export function useDictation({
       // Verify API key upfront unless running an interactive tutorial demo
       const activeProvider = modelProvider || "groq";
       const activeKey = await getSecureApiKey(activeProvider);
+      if (cancelledRef.current) return false;
       if (!activeKey?.trim() && !allowDemoFallback) {
         Alert.alert(
           "Voice Engine Key Needed",
@@ -163,6 +170,11 @@ export function useDictation({
         return false;
       }
 
+      await recorder.start();
+      if (cancelledRef.current) {
+        await recorder.stop();
+        return false;
+      }
       recordingRef.current = true;
       startedAt.current = Date.now();
       setPartial("Listening to your voice…");
@@ -170,16 +182,15 @@ export function useDictation({
       setMicState("recording");
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
-      await recorder.start();
-      // Reset startedAt once hardware capture is actually active
-      startedAt.current = Date.now();
       return true;
     } catch (startErr) {
       console.error(
         "[Cadence Dictation Error] Could not start microphone:",
         startErr,
       );
+      if (recordingRef.current) await recorder.stop();
       recordingRef.current = false;
+      if (cancelledRef.current) return false;
       setMicState("idle");
       setPartial("");
       Alert.alert("Recording failed", "Could not start the microphone.");
@@ -191,8 +202,7 @@ export function useDictation({
 
   const cancel = useCallback(async () => {
     cancelledRef.current = true;
-    isPressingRef.current = false;
-    if (!recordingRef.current && !startingRef.current) {
+    if (!recordingRef.current) {
       setMicState("idle");
       setPartial("");
       level.value = 0;
@@ -211,6 +221,10 @@ export function useDictation({
   }, [recorder, level]);
 
   const finishRecording = useCallback(async () => {
+    if (startingRef.current) {
+      cancelledRef.current = true;
+      return;
+    }
     if (!recordingRef.current) return;
     recordingRef.current = false;
     level.value = 0;
@@ -235,12 +249,14 @@ export function useDictation({
 
     const activeProvider = modelProvider || "groq";
     const activeKey = await getSecureApiKey(activeProvider);
+    if (cancelledRef.current) return;
     const hasKey = Boolean(activeKey?.trim());
 
     if (!hasKey) {
       if (allowDemoFallback) {
         setPartial("Previewing demo transcript…");
         setTimeout(() => {
+          if (cancelledRef.current) return;
           setPartial("");
           setMicState("idle");
           const idx = Math.floor(
@@ -293,6 +309,7 @@ export function useDictation({
         vocabulary: vocabList,
       });
 
+      if (cancelledRef.current) return;
       let rawText = result.text.trim();
       if (!rawText) {
         setMicState("idle");
@@ -318,6 +335,7 @@ export function useDictation({
         });
       }
 
+      if (cancelledRef.current) return;
       const finalText = applyDictionaryReplacements(rawText, dictionary).trim();
 
       setPartial("");
@@ -350,11 +368,9 @@ export function useDictation({
     vocabulary,
     allowDemoFallback,
   ]);
-  finishRecordingRef.current = finishRecording;
 
   const onPressIn = useCallback(() => {
-    isPressingRef.current = true;
-    if (recordingRef.current) {
+    if (recordingRef.current || startingRef.current) {
       void finishRecording();
       return;
     }
@@ -363,8 +379,6 @@ export function useDictation({
   }, [startRecording, finishRecording]);
 
   const onPressOut = useCallback(() => {
-    isPressingRef.current = false;
-    if (!recordingRef.current) return;
     const elapsed = Date.now() - pressInAt.current;
     if (elapsed >= HOLD_THRESHOLD_MS) {
       void finishRecording();
@@ -372,7 +386,7 @@ export function useDictation({
   }, [finishRecording]);
 
   const toggle = useCallback(() => {
-    if (recordingRef.current) {
+    if (recordingRef.current || startingRef.current) {
       void finishRecording();
     } else {
       void startRecording();
@@ -381,11 +395,11 @@ export function useDictation({
 
   const autoStarted = useRef(false);
   useEffect(() => {
-    if (autoStart && !autoStarted.current) {
+    if (ready && autoStart && !autoStarted.current) {
       autoStarted.current = true;
       void startRecording();
     }
-  }, [autoStart, startRecording]);
+  }, [ready, autoStart, startRecording]);
 
   return {
     micState,

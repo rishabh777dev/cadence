@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { LogIn, LogOut } from "lucide-react-native";
-import { Image, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Image, Pressable, StyleSheet, View } from "react-native";
 
 import { CadenceMark } from "@/components/cadence-mark";
 import { Card, SettingsScreenScaffold } from "@/components/settings-ui";
@@ -71,7 +71,14 @@ export default function ProfileScreen() {
       {signedIn ? (
         <Pressable
           onPress={() => {
-            void signOut().then(() => router.replace("/(app)/(tabs)"));
+            void signOut()
+              .then(() => router.replace("/(app)/(tabs)"))
+              .catch(() =>
+                Alert.alert(
+                  "Still signed in",
+                  "Check your connection and try signing out again.",
+                ),
+              );
           }}
           style={({ pressed }) => [
             styles.signOutCard,

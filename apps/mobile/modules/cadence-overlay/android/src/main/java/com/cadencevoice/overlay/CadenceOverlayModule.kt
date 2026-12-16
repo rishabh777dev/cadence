@@ -11,6 +11,17 @@ class CadenceOverlayModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("CadenceOverlay")
 
+    OnCreate {
+      appContext.reactContext?.let { CadenceOverlayConfig.saveConfigJson(it, null) }
+    }
+
+    Function("clearSession") {
+      val ctx = appContext.reactContext ?: return@Function false
+      CadenceOverlayConfig.saveConfigJson(ctx, null)
+      CadenceFloatingOverlayService.stop(ctx)
+      true
+    }
+
     OnActivityEntersForeground {
       CadenceOverlayConfig.inAppForeground = true
       appContext.reactContext?.let {
@@ -69,7 +80,7 @@ class CadenceOverlayModule : Module() {
     Function("syncConfig") { configJson: String ->
       val ctx = appContext.reactContext ?: return@Function false
       CadenceOverlayConfig.saveConfigJson(ctx, configJson)
-      val snap = CadenceOverlayConfig.loadSnapshot(ctx)
+      val snap = CadenceOverlayConfig.loadSnapshot()
       if (snap.enabled && (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(ctx))) {
         CadenceFloatingOverlayService.startOrRefresh(ctx)
       } else {

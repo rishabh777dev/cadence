@@ -3,6 +3,14 @@
 import { useEffect, useState } from "react";
 import { FALLBACK_TAG, FALLBACK_VERSION } from "./releases";
 
+interface Download {
+  url: string;
+  filename: string;
+  size?: string;
+  checksum?: string;
+  tag?: string;
+}
+
 export interface ReleaseData {
   tag: string;
   version: string;
@@ -10,12 +18,12 @@ export interface ReleaseData {
   htmlUrl: string;
   publishedAt: string;
   downloads?: {
-    windows?: { url: string; filename: string; size?: string };
-    macDmg?: { url: string; filename: string; size?: string };
-    macZip?: { url: string; filename: string; size?: string };
-    linuxAppImage?: { url: string; filename: string; size?: string };
-    linuxDeb?: { url: string; filename: string; size?: string };
-    androidApk?: { url: string; filename: string; size?: string };
+    windows?: Download;
+    macDmg?: Download;
+    macZip?: Download;
+    linuxAppImage?: Download;
+    linuxDeb?: Download;
+    androidApk?: Download;
   };
 }
 

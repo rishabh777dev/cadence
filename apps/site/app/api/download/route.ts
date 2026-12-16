@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { detectPlatform } from "@/lib/platform";
 import { getLatestRelease, resolveDownloadUrl } from "@/lib/releases";
 
 export const dynamic = "force-dynamic";
@@ -11,15 +12,14 @@ export async function GET(request: NextRequest) {
 
   // If no platform specified in query params, detect platform from User-Agent
   if (!platform || !["windows", "mac", "linux", "android"].includes(platform)) {
-    const userAgent = (request.headers.get("user-agent") || "").toLowerCase();
-    if (userAgent.includes("mac") || userAgent.includes("darwin")) {
-      platform = "mac";
-    } else if (userAgent.includes("android")) {
-      platform = "android";
-    } else if (userAgent.includes("linux")) {
-      platform = "linux";
-    } else {
-      platform = "windows";
+    platform =
+      platform === "ios"
+        ? "ios"
+        : detectPlatform(request.headers.get("user-agent") ?? "");
+    if (platform === "ios" || platform === "unknown") {
+      return NextResponse.redirect(new URL("/#download", request.url), {
+        headers: { "Cache-Control": "private, no-store" },
+      });
     }
   }
 
@@ -35,8 +35,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(resolved.url, {
       status: 307,
       headers: {
-        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120",
-        "X-Cadence-Release-Tag": release.tag,
+        "Cache-Control": "private, no-store",
+        "X-Cadence-Release-Tag": resolved.tag ?? release.tag,
         "X-Cadence-Resolved-File": resolved.filename,
       },
     });

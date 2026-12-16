@@ -22,7 +22,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-
 import {
   Card,
   SectionTitle,
@@ -30,6 +29,7 @@ import {
 } from "@/components/settings-ui";
 import { ThemedText } from "@/components/themed-text";
 import { Fonts, Radius, Spacing } from "@/constants/theme";
+import { useAuth } from "@/hooks/use-auth";
 import { useTheme } from "@/hooks/use-theme";
 import {
   ALL_PROVIDERS,
@@ -157,6 +157,7 @@ export default function ModelsSettingsScreen() {
         ? "groq"
         : (cleanupProvider as ProviderId);
 
+  const { signedIn } = useAuth();
   const isCurrentKeyConfigured = configuredKeys[currentTargetProvider];
 
   const handleSaveKey = async () => {
@@ -169,7 +170,7 @@ export default function ModelsSettingsScreen() {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       Alert.alert(
         "Saved",
-        `${currentTargetProvider.toUpperCase()} API key saved securely.`,
+        `${currentTargetProvider.toUpperCase()} API key saved securely on this device.`,
       );
     } catch {
       Alert.alert("Error", `Could not save ${currentTargetProvider} key.`);
@@ -181,14 +182,22 @@ export default function ModelsSettingsScreen() {
   const handleDeleteKey = () => {
     Alert.alert(
       `Remove ${currentTargetProvider.toUpperCase()} Key?`,
-      `This removes your stored ${currentTargetProvider} credentials.`,
+      `Remove local and legacy cloud copies of your ${currentTargetProvider} credentials.`,
       [
         { text: "Cancel", style: "cancel" },
         {
           text: "Remove",
           style: "destructive",
           onPress: async () => {
-            await deleteApiKey(currentTargetProvider);
+            try {
+              await deleteApiKey(currentTargetProvider);
+            } catch {
+              Alert.alert(
+                "Removal incomplete",
+                "Could not confirm removal of all copies. Check your connection and retry.",
+              );
+              return;
+            }
             void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
           },
         },
@@ -549,7 +558,7 @@ export default function ModelsSettingsScreen() {
                     </ThemedText>
                   )}
                 </Pressable>
-                {isCurrentKeyConfigured ? (
+                {isCurrentKeyConfigured || signedIn ? (
                   <Pressable
                     onPress={handleDeleteKey}
                     style={[styles.deleteBtn, { borderColor: theme.border }]}
@@ -883,7 +892,7 @@ export default function ModelsSettingsScreen() {
                         </ThemedText>
                       )}
                     </Pressable>
-                    {isCurrentKeyConfigured ? (
+                    {isCurrentKeyConfigured || signedIn ? (
                       <Pressable
                         onPress={handleDeleteKey}
                         style={[

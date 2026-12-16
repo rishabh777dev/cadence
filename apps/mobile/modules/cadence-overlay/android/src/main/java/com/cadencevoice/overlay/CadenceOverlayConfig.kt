@@ -38,31 +38,25 @@ object CadenceOverlayConfig {
   @Volatile
   var inAppForeground: Boolean = true
 
-  fun saveConfigJson(context: Context, json: String) {
+  // The app and service share a process. Keep the complete configuration
+  // (including provider keys) in memory only, and purge the old disk copy.
+  @Volatile private var configJson: String? = null
+
+  fun saveConfigJson(context: Context, json: String?) {
+    configJson = json
     context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-      .edit()
-      .putString(KEY_CONFIG_JSON, json)
-      .apply()
+      .edit().remove(KEY_CONFIG_JSON).apply()
   }
 
   fun updateModeAndVisibility(context: Context, mode: String, visibility: String) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val raw = prefs.getString(KEY_CONFIG_JSON, null)
-    val obj = try {
-      if (raw.isNullOrBlank()) JSONObject() else JSONObject(raw)
-    } catch (_: Exception) {
-      JSONObject()
-    }
+    val obj = JSONObject(configJson ?: return)
     obj.put("mode", mode)
     obj.put("visibility", visibility)
-    prefs.edit().putString(KEY_CONFIG_JSON, obj.toString()).apply()
+    saveConfigJson(context, obj.toString())
   }
 
-  fun loadSnapshot(context: Context): OverlaySettingsSnapshot {
-    val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-      .getString(KEY_CONFIG_JSON, null)
-    if (raw.isNullOrBlank()) return OverlaySettingsSnapshot()
-
+  fun loadSnapshot(): OverlaySettingsSnapshot {
+    val raw = configJson ?: return OverlaySettingsSnapshot(enabled = false)
     return try {
       val o = JSONObject(raw)
       val vocabArr = o.optJSONArray("vocabulary") ?: JSONArray()
@@ -106,7 +100,7 @@ object CadenceOverlayConfig {
         isDark = o.optBoolean("isDark", true),
       )
     } catch (_: Exception) {
-      OverlaySettingsSnapshot()
+      OverlaySettingsSnapshot(enabled = false)
     }
   }
 

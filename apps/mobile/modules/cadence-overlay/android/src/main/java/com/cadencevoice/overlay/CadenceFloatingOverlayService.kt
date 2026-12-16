@@ -65,6 +65,8 @@ class CadenceFloatingOverlayService : Service() {
         inst.mainHandler.post { inst.refreshUiState() }
         return
       }
+      if (!CadenceOverlayConfig.inAppForeground || !CadenceOverlayConfig.loadSnapshot().enabled ||
+        context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
       val intent = Intent(context, CadenceFloatingOverlayService::class.java).apply {
         action = ACTION_REFRESH
       }
@@ -74,7 +76,8 @@ class CadenceFloatingOverlayService : Service() {
         } else {
           context.startService(intent)
         }
-      } catch (_: Exception) {
+      } catch (e: Exception) {
+        android.util.Log.e("CadenceOverlay", "Service start failed", e)
       }
     }
 
@@ -139,14 +142,18 @@ class CadenceFloatingOverlayService : Service() {
     runningInstance = this
     windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
     createNotificationChannel()
-    startForegroundSafe()
+    if (!startForegroundSafe()) {
+      runningInstance = null
+      stopSelf()
+      return
+    }
     buildOverlayViews()
     refreshUiState()
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    refreshUiState()
-    return START_STICKY
+    if (::rootContainer.isInitialized) refreshUiState()
+    return START_NOT_STICKY
   }
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -169,7 +176,7 @@ class CadenceFloatingOverlayService : Service() {
   private fun dp(value: Float): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, resources.displayMetrics).toInt()
 
-  private fun startForegroundSafe() {
+  private fun startForegroundSafe(): Boolean {
     val openIntent = packageManager.getLaunchIntentForPackage(packageName)
     val pi = PendingIntent.getActivity(
       this,
@@ -191,17 +198,21 @@ class CadenceFloatingOverlayService : Service() {
       .setOngoing(true)
       .build()
 
-    try {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+    // Request mic access while Cadence is visible, before switching apps.
+    return try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+          types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        }
+        startForeground(NOTIF_ID, notification, types)
       } else {
         startForeground(NOTIF_ID, notification)
       }
-    } catch (_: Exception) {
-      try {
-        startForeground(NOTIF_ID, notification)
-      } catch (_: Exception) {
-      }
+      true
+    } catch (e: Exception) {
+      android.util.Log.e("CadenceOverlay", "Microphone service unavailable", e)
+      false
     }
   }
 
@@ -565,7 +576,7 @@ class CadenceFloatingOverlayService : Service() {
   }
 
   private fun refreshUiState() {
-    config = CadenceOverlayConfig.loadSnapshot(this)
+    config = CadenceOverlayConfig.loadSnapshot()
     val shouldAttach = config.enabled && (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this))
     if (!shouldAttach) {
       if (overlayAttached) {
@@ -654,6 +665,8 @@ class CadenceFloatingOverlayService : Service() {
         @Suppress("DEPRECATION")
         MediaRecorder()
       }
+      recorder = mr
+      recordingFile = outFile
       mr.setAudioSource(MediaRecorder.AudioSource.MIC)
       mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
       mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
@@ -663,15 +676,14 @@ class CadenceFloatingOverlayService : Service() {
       mr.prepare()
       mr.start()
 
-      recorder = mr
-      recordingFile = outFile
       recordingStartedAt = System.currentTimeMillis()
       state = BubbleState.RECORDING
       currentAmp = 0.25f
       vibrateLight()
       refreshUiState()
       mainHandler.post(waveLoopRunnable)
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+      android.util.Log.e("CadenceOverlay", "Recorder start failed", e)
       stopHardwareRecorder(discard = true)
       showToast("Mic unavailable")
     }
@@ -706,6 +718,7 @@ class CadenceFloatingOverlayService : Service() {
         val text = CadenceDictationEngine.processAudioFile(file, snap)
         file.delete()
         mainHandler.post {
+          if (runningInstance !== this) return@post
           state = BubbleState.IDLE
           if (text.isNotBlank()) {
             val inserted = CadenceAccessibilityService.insertTextIntoFocusedField(this, text)

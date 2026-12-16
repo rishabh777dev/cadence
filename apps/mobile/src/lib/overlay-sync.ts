@@ -4,9 +4,10 @@ import { AppState, Platform } from "react-native";
 import { useColorMode } from "@/lib/color-mode";
 import { useEntries, vocabularyTerms } from "@/lib/entries";
 import { useHistory } from "@/lib/history";
-import { getSecureApiKey, type ProviderId, useModelConfig } from "@/lib/models";
+import { getSecureApiKey, useModelConfig } from "@/lib/models";
 import { languageHint, useSettings } from "@/lib/settings";
 import {
+  clearOverlaySession,
   drainPendingOverlayHistory,
   hasOverlayPermission,
   isAccessibilityEnabled,
@@ -45,18 +46,19 @@ export function useAndroidOverlaySync(): void {
     cleanupModel,
     customServerUrl,
     configuredKeys,
+    ready,
   } = useModelConfig();
 
-  const hasVoiceKey = configuredKeys[provider];
-  const hasCleanupKey =
-    cleanupProvider === "off"
-      ? false
-      : configuredKeys[cleanupProvider as ProviderId];
+  useEffect(() => {
+    if (!ready) clearOverlaySession();
+    return () => clearOverlaySession();
+  }, [ready]);
 
   useEffect(() => {
     if (
       Platform.OS !== "android" ||
       !settingsReady ||
+      !ready ||
       !isOverlayNativeAvailable()
     ) {
       return;
@@ -65,13 +67,13 @@ export function useAndroidOverlaySync(): void {
     let cancelled = false;
 
     const pushConfig = async () => {
-      const voiceApiKey = hasVoiceKey
+      const voiceApiKey = configuredKeys[provider]
         ? ((await getSecureApiKey(provider)) ?? "")
         : "";
       const cleanupApiKey =
-        cleanupProvider === "off" || !hasCleanupKey
+        cleanupProvider === "off" || !configuredKeys[cleanupProvider]
           ? ""
-          : ((await getSecureApiKey(cleanupProvider as ProviderId)) ?? "");
+          : ((await getSecureApiKey(cleanupProvider)) ?? "");
 
       if (cancelled) return;
 
@@ -120,14 +122,14 @@ export function useAndroidOverlaySync(): void {
     };
   }, [
     settingsReady,
+    ready,
+    configuredKeys,
     settings,
     provider,
     voiceModel,
     cleanupProvider,
     cleanupModel,
     customServerUrl,
-    hasVoiceKey,
-    hasCleanupKey,
     vocabulary,
     dictionary,
     scheme,

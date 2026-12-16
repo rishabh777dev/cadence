@@ -86,18 +86,12 @@ export function useRecorder(callbacks: RecorderCallbacks): Recorder {
     console.log("[Cadence Audio] Preparing hardware recording...");
     try {
       await fileRecorder.prepareToRecordAsync();
-      console.log("[Cadence Audio] Hardware recorder prepared successfully");
+      fileRecorder.record();
     } catch (prepErr) {
-      console.error(
-        "[Cadence Audio Error] prepareToRecordAsync failed:",
-        prepErr,
-      );
+      console.error("[Cadence Audio Error] Recorder startup failed:", prepErr);
+      await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
       throw prepErr;
     }
-
-    // 2. Start hardware recording
-    fileRecorder.record();
-    console.log("[Cadence Audio] Recording started");
 
     // 3. Clear any existing metering timer
     if (meterIntervalRef.current) {
@@ -146,7 +140,7 @@ export function useRecorder(callbacks: RecorderCallbacks): Recorder {
         allowsRecording: false,
         playsInSilentMode: true,
       }).catch(() => {});
-      return fileRecorder.uri ?? null;
+      return null;
     }
   }, [fileRecorder]);
 
