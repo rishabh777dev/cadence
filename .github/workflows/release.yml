@@ -168,6 +168,27 @@ jobs:
         working-directory: apps/mobile
         run: pnpm exec expo prebuild --platform android --clean --no-install
 
+      - name: Configure Android release signing
+        working-directory: apps/mobile/android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > app/cadence-release.jks
+            {
+              echo "CADENCE_UPLOAD_STORE_FILE=cadence-release.jks"
+              echo "CADENCE_UPLOAD_STORE_PASSWORD=$STORE_PASS"
+              echo "CADENCE_UPLOAD_KEY_ALIAS=$KEY_ALIAS"
+              echo "CADENCE_UPLOAD_KEY_PASSWORD=$KEY_PASS"
+              echo "CADENCE_REQUIRE_RELEASE_SIGNING=true"
+            } >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_* secrets are not set. Building release APK with debug keystore (Play Protect may block sideloads)."
+          fi
+
       - name: Make gradlew executable
         working-directory: apps/mobile/android
         run: chmod +x gradlew
