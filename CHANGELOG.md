@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.8
+
+### New Features & Fixes 🔧
+
+#### Mobile (Android) & Release CI
+- **Release Keystore Signing**: Added `withAndroidReleaseSigning` Expo config plugin and GitHub Actions signing configuration so release APKs use a dedicated release keystore (`ANDROID_KEYSTORE_*`) instead of the debug certificate.
+- **Minimal Permission Footprint**: Disabled unused `expo-audio` background playback service (`FOREGROUND_SERVICE_MEDIA_PLAYBACK`), removed duplicate `RECORD_AUDIO` / `MODIFY_AUDIO_SETTINGS` declarations, and blocked legacy external storage permissions (`READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`).
+- **Narrowed Accessibility Config**: Scoped `cadence_accessibility_config.xml` to `typeViewFocused|typeViewClicked|typeWindowStateChanged|typeWindowsChanged` and `flagDefault|flagRetrieveInteractiveWindows` (removing `typeWindowContentChanged`, `typeViewTextSelectionChanged`, `flagReportViewIds`, and `flagIncludeNotImportantViews`).
+
 ## 0.7.7
 
 ### New Features ✨

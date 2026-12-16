@@ -1,7 +1,7 @@
 export const REPO_OWNER = "rishabh777dev";
 export const REPO_NAME = "cadence";
-export const FALLBACK_TAG = "v0.7.7";
-export const FALLBACK_VERSION = "0.7.7";
+export const FALLBACK_TAG = "v0.7.8";
+export const FALLBACK_VERSION = "0.7.8";
 
 export interface ReleaseAsset {
   name: string;
