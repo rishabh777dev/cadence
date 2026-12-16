@@ -37,7 +37,7 @@ export function useLatestRelease() {
         version: FALLBACK_VERSION,
         name: `Cadence ${FALLBACK_TAG} Desktop Release`,
         htmlUrl: `https://github.com/rishabh777dev/cadence/releases/tag/${FALLBACK_TAG}`,
-        publishedAt: "2025-05-18T10:15:00Z",
+        publishedAt: "2026-12-16T10:46:48Z",
       }
     );
   });

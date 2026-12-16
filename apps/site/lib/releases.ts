@@ -1,7 +1,7 @@
 export const REPO_OWNER = "rishabh777dev";
 export const REPO_NAME = "cadence";
-export const FALLBACK_TAG = "v0.7.8";
-export const FALLBACK_VERSION = "0.7.8";
+export const FALLBACK_TAG = "v0.7.9";
+export const FALLBACK_VERSION = "0.7.9";
 
 export interface ReleaseAsset {
   name: string;
@@ -132,12 +132,19 @@ export function resolveDownloadUrl(
     arch,
   );
 
-  // Older APKs were debug-signed and cannot update a production install.
+  // Never downgrade below the verified APK if GitHub returns stale releases.
   if (platform === "android") {
     for (const candidate of [release, ...(release.fallbackReleases ?? [])]) {
       if (!/^\d+\.\d+\.\d+$/.test(candidate.version)) continue;
       const [major, minor, patch] = candidate.version.split(".").map(Number);
-      if (!major && (minor < 7 || (minor === 7 && patch < 8))) continue;
+      const [baseMajor, baseMinor, basePatch] =
+        FALLBACK_VERSION.split(".").map(Number);
+      if (
+        major < baseMajor ||
+        (major === baseMajor && minor < baseMinor) ||
+        (major === baseMajor && minor === baseMinor && patch < basePatch)
+      )
+        continue;
       const name = getFilenameForTarget(candidate.version, "android");
       const apk = candidate.assets.find(
         (asset) => asset.name === name && asset.size > 0,
@@ -153,12 +160,12 @@ export function resolveDownloadUrl(
     }
     // Known published asset even when GitHub returns stale or incomplete metadata.
     return {
-      url: "https://github.com/rishabh777dev/cadence/releases/download/v0.7.8/Cadence-0.7.8.apk",
-      tag: "v0.7.8",
-      filename: "Cadence-0.7.8.apk",
-      size: formatFileSize(109085851),
+      url: "https://github.com/rishabh777dev/cadence/releases/download/v0.7.9/Cadence-0.7.9.apk",
+      tag: "v0.7.9",
+      filename: "Cadence-0.7.9.apk",
+      size: formatFileSize(109093679),
       checksum:
-        "313fd84f941bb2cab052617dd40589d2be02d9231e705b727e3ee32e2129924a",
+        "6f975d4dbf208c79cacb51758dcf83496cc03e42f53fdf3e92a7539127617d2d",
     };
   }
 
@@ -310,7 +317,7 @@ export async function getLatestRelease(): Promise<ReleaseInfo> {
     version: FALLBACK_VERSION,
     name: `Cadence ${FALLBACK_TAG} Desktop Release`,
     htmlUrl: `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/tag/${FALLBACK_TAG}`,
-    publishedAt: "2026-12-01T03:10:00Z",
+    publishedAt: "2026-12-16T10:46:48Z",
     assets: [],
   };
 }

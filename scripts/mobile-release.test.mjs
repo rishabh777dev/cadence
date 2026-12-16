@@ -33,15 +33,16 @@ function release(version) {
   };
 }
 
-test("missing and debug-signed artifacts resolve to the known production APK", () => {
+test("missing and stale artifacts resolve to the known production APK", () => {
   for (const info of [
     release("0.7.6"),
     release("0.7.7"),
+    release("0.7.8"),
     { ...release("0.8.0"), assets: [], fallbackReleases: [release("0.7.7")] },
   ]) {
     const result = resolveDownloadUrl(info, "android");
-    assert.equal(result.tag, "v0.7.8");
-    assert.match(result.url, /\/v0\.7\.8\/Cadence-0\.7\.8\.apk$/);
+    assert.equal(result.tag, "v0.7.9");
+    assert.match(result.url, /\/v0\.7\.9\/Cadence-0\.7\.9\.apk$/);
   }
 });
 
