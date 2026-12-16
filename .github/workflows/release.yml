@@ -143,6 +143,9 @@ jobs:
 
   build-android:
     name: Build Android (.apk)
+    env:
+      # Public certificate SHA-256 of Cadence 0.7.8.
+      RELEASE_CERT_SHA256: 25c83befdeb081f29c95a4c5cca3007ffb218241a94254160de5509a99f9ef16
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -192,6 +195,13 @@ jobs:
             exit 1
           fi
 
+      - name: Verify release keystore certificate
+        working-directory: apps/mobile/android/app
+        run: |
+          set -eo pipefail
+          keytool -exportcert -keystore "$CADENCE_UPLOAD_STORE_FILE" -alias "$CADENCE_UPLOAD_KEY_ALIAS" -storepass:env CADENCE_UPLOAD_STORE_PASSWORD > "$RUNNER_TEMP/release.der"
+          echo "$RELEASE_CERT_SHA256  $RUNNER_TEMP/release.der" | sha256sum --check
+
       - name: Make gradlew executable
         working-directory: apps/mobile/android
         run: chmod +x gradlew
@@ -216,11 +226,20 @@ jobs:
           mkdir -p dist
           APK_FILE=android/app/build/outputs/apk/release/app-release.apk
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$tools" verify --verbose --print-certs "$APK_FILE" > "$RUNNER_TEMP/apk-signers.txt"
-          # Pin the public release certificate used since 0.7.8.
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 25c83befdeb081f29c95a4c5cca3007ffb218241a94254160de5509a99f9ef16' "$RUNNER_TEMP/apk-signers.txt"
+          set -eo pipefail
+          "$tools" verify --verbose --print-certs "$APK_FILE" | tee "$RUNNER_TEMP/apk-signers.txt"
+          # Build Tools versions format signer labels differently. Compare
+          # only the certificate digest, never the public key digest.
+          if ! grep -i 'certificate SHA-256 digest:' "$RUNNER_TEMP/apk-signers.txt" | tr -d ':' | grep -iF "$RELEASE_CERT_SHA256"; then
+            echo "::error::APK certificate does not match the production certificate"
+            exit 1
+          fi
           "$(dirname "$tools")/aapt" dump badging "$APK_FILE" > "$RUNNER_TEMP/apk-info.txt"
-          grep -F "package: name='com.cadencevoice.app'" "$RUNNER_TEMP/apk-info.txt" | grep -F "versionName='$VERSION'"
+          grep '^package:' "$RUNNER_TEMP/apk-info.txt"
+          if ! grep -F "package: name='com.cadencevoice.app'" "$RUNNER_TEMP/apk-info.txt" | grep -F "versionName='$VERSION'"; then
+            echo "::error::Expected com.cadencevoice.app version $VERSION"
+            exit 1
+          fi
           cp "$APK_FILE" "dist/Cadence-$VERSION.apk"
 
       - name: Upload Android Artifacts
